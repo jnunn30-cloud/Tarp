@@ -27,7 +27,9 @@ export function ConnectCanvasView({
   onCancel,
 }: ConnectCanvasViewProps) {
   const savedDomain = loadLastCanvasDomain();
-  const [mode, setMode] = useState<CanvasConnectionMode>(savedDomain.baseUrl ? savedDomain.mode : 'ics');
+  const [mode, setMode] = useState<CanvasConnectionMode>(
+    savedDomain.baseUrl ? savedDomain.mode : 'ics'
+  );
   const [icsUrl, setIcsUrl] = useState('');
   const [baseUrl, setBaseUrl] = useState(savedDomain.baseUrl);
   const [accessToken, setAccessToken] = useState('');
@@ -44,23 +46,23 @@ export function ConnectCanvasView({
   }
 
   const formCard = (
-    <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
+    <div className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl p-6 sm:p-8">
       {noticeMessage && !isModal && (
         <div
           role="status"
-          className="mb-5 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800 flex items-center gap-2"
+          className="mb-5 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-sm text-emerald-800 dark:text-emerald-300 flex items-center gap-2"
         >
-          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span>{noticeMessage}</span>
         </div>
       )}
 
       <div className="flex items-center justify-between gap-4 mb-5">
         <div>
-          <h2 className="font-display text-xl font-bold text-slate-900">
+          <h2 className="font-display text-xl font-bold text-[var(--tarp-text)]">
             Link your Canvas account
           </h2>
-          <p className="text-sm text-slate-600 mt-1">
+          <p className="text-sm text-[var(--tarp-text-muted)] mt-1">
             Choose the connection method supported by your school.
           </p>
         </div>
@@ -68,7 +70,7 @@ export function ConnectCanvasView({
           <button
             type="button"
             onClick={onCancel}
-            className="px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
+            className="px-3 py-1.5 text-sm font-medium text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)] rounded-lg hover:bg-[var(--tarp-surface-strong)] transition-colors"
           >
             Cancel
           </button>
@@ -79,7 +81,7 @@ export function ConnectCanvasView({
       <div
         role="tablist"
         aria-label="Canvas connection method"
-        className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg mb-6"
+        className="grid grid-cols-2 gap-1 p-1 bg-[var(--tarp-surface-strong)] rounded-lg mb-6"
       >
         <button
           type="button"
@@ -88,8 +90,8 @@ export function ConnectCanvasView({
           onClick={() => setMode('ics')}
           className={`flex items-center justify-center gap-2 py-2 px-3 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
             mode === 'ics'
-              ? 'bg-white text-slate-900 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
+              : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
           }`}
         >
           <Calendar className="w-4 h-4 shrink-0" />
@@ -102,8 +104,8 @@ export function ConnectCanvasView({
           onClick={() => setMode('token')}
           className={`flex items-center justify-center gap-2 py-2 px-3 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
             mode === 'token'
-              ? 'bg-white text-slate-900 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
+              : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
           }`}
         >
           <KeyRound className="w-4 h-4 shrink-0" />
@@ -116,7 +118,7 @@ export function ConnectCanvasView({
           <div>
             <label
               htmlFor="canvas-ics-input"
-              className="block text-sm font-medium text-slate-800 mb-1.5"
+              className="block text-sm font-medium text-[var(--tarp-text-secondary)] mb-1.5"
             >
               Canvas Calendar Feed URL
             </label>
@@ -127,16 +129,23 @@ export function ConnectCanvasView({
               value={icsUrl}
               onChange={(e) => setIcsUrl(e.target.value)}
               placeholder="https://school.instructure.com/feeds/calendars/user_xxxx.ics"
-              className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+              className="w-full px-3.5 py-2.5 text-sm bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border-strong)] rounded-lg text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)] focus:border-[var(--tarp-accent)]"
             />
-            <div className="mt-4 pt-4 border-t border-slate-100 space-y-2 text-xs text-slate-600">
-              <p className="font-medium text-slate-800">
+            <div className="mt-4 pt-4 border-t border-[var(--tarp-border-subtle)] space-y-2 text-xs text-[var(--tarp-text-muted)]">
+              <p className="font-medium text-[var(--tarp-text-secondary)]">
                 Where to find your Calendar Feed (works on all Canvas schools):
               </p>
               <ol className="list-decimal list-inside space-y-1">
-                <li>Sign in to Canvas and open <strong>Calendar</strong> on the left menu.</li>
-                <li>Click <strong>Calendar Feed</strong> at the bottom of the right sidebar.</li>
-                <li>Copy the <code className="font-mono text-slate-800">.ics</code> link and paste it above.</li>
+                <li>
+                  Sign in to Canvas and open <strong>Calendar</strong> on the left menu.
+                </li>
+                <li>
+                  Click <strong>Calendar Feed</strong> at the bottom of the right sidebar.
+                </li>
+                <li>
+                  Copy the <code className="font-mono text-[var(--tarp-text)]">.ics</code> link and
+                  paste it above.
+                </li>
               </ol>
             </div>
           </div>
@@ -145,7 +154,7 @@ export function ConnectCanvasView({
             <div>
               <label
                 htmlFor="canvas-domain-input"
-                className="block text-sm font-medium text-slate-800 mb-1.5"
+                className="block text-sm font-medium text-[var(--tarp-text-secondary)] mb-1.5"
               >
                 Canvas School Domain
               </label>
@@ -156,14 +165,14 @@ export function ConnectCanvasView({
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
                 placeholder="school.instructure.com"
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                className="w-full px-3.5 py-2.5 text-sm bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border-strong)] rounded-lg text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)] focus:border-[var(--tarp-accent)]"
               />
             </div>
 
             <div>
               <label
                 htmlFor="canvas-token-input"
-                className="block text-sm font-medium text-slate-800 mb-1.5"
+                className="block text-sm font-medium text-[var(--tarp-text-secondary)] mb-1.5"
               >
                 Personal Access Token
               </label>
@@ -175,27 +184,35 @@ export function ConnectCanvasView({
                   value={accessToken}
                   onChange={(e) => setAccessToken(e.target.value)}
                   placeholder="Paste your Canvas access token"
-                  className="w-full pl-3.5 pr-10 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                  className="w-full pl-3.5 pr-10 py-2.5 text-sm font-mono bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border-strong)] rounded-lg text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)] focus:border-[var(--tarp-accent)]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowToken((prev) => !prev)}
                   aria-label={showToken ? 'Hide token' : 'Show token'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 rounded"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)] rounded"
                 >
                   {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-100 space-y-2 text-xs text-slate-600">
-              <p className="font-medium text-slate-800">
+            <div className="pt-3 border-t border-[var(--tarp-border-subtle)] space-y-2 text-xs text-[var(--tarp-text-muted)]">
+              <p className="font-medium text-[var(--tarp-text-secondary)]">
                 How to generate a full-sync token (includes grades &amp; submission status):
               </p>
               <ol className="list-decimal list-inside space-y-1">
-                <li>In Canvas, open <strong>Account</strong> then <strong>Settings</strong>.</li>
-                <li>Scroll to <strong>Approved Integrations</strong> and click <strong>+ New Access Token</strong>.</li>
-                <li>Enter a purpose like <span className="font-medium">Tarp</span> and paste the generated token.</li>
+                <li>
+                  In Canvas, open <strong>Account</strong> then <strong>Settings</strong>.
+                </li>
+                <li>
+                  Scroll to <strong>Approved Integrations</strong> and click{' '}
+                  <strong>+ New Access Token</strong>.
+                </li>
+                <li>
+                  Enter a purpose like <span className="font-medium">Tarp</span> and paste the
+                  generated token.
+                </li>
               </ol>
             </div>
           </div>
@@ -204,7 +221,7 @@ export function ConnectCanvasView({
         {errorMessage && (
           <div
             role="alert"
-            className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800"
+            className="p-3 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-sm text-red-800 dark:text-red-300"
           >
             {errorMessage}
           </div>
@@ -215,10 +232,10 @@ export function ConnectCanvasView({
             type="checkbox"
             checked={remember}
             onChange={(e) => setRemember(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+            className="mt-0.5 h-4 w-4 rounded border-[var(--tarp-border-strong)] accent-[var(--tarp-accent)]"
           />
-          <span className="text-xs text-slate-700 leading-relaxed">
-            <span className="font-medium text-slate-900">Remember on this device</span>
+          <span className="text-xs text-[var(--tarp-text-secondary)] leading-relaxed">
+            <span className="font-medium text-[var(--tarp-text)]">Remember on this device</span>
             {' — '}keeps your domain and token encrypted in this browser so you stay connected across reloads.
           </span>
         </label>
@@ -226,14 +243,14 @@ export function ConnectCanvasView({
         <button
           type="submit"
           disabled={isConnecting}
-          className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+          className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-semibold bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)] disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tarp-accent)] focus-visible:ring-offset-2"
         >
           <span>{isConnecting ? 'Connecting to Canvas...' : 'Link Canvas Account'}</span>
           {!isConnecting && <ArrowRight className="w-4 h-4" />}
         </button>
 
-        <div className="flex items-start gap-2 pt-1 text-xs text-slate-500">
-          <Lock className="w-3.5 h-3.5 mt-0.5 shrink-0 text-slate-400" />
+        <div className="flex items-start gap-2 pt-1 text-xs text-[var(--tarp-text-muted)]">
+          <Lock className="w-3.5 h-3.5 mt-0.5 shrink-0" />
           <span>
             Sent over HTTPS to the server proxy and encrypted in an HttpOnly session cookie (plus an encrypted browser vault when remembered).
           </span>
@@ -251,43 +268,43 @@ export function ConnectCanvasView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
         {/* Left Editorial / Feature Column */}
         <div className="lg:col-span-6 space-y-6 pt-2">
-          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--tarp-text)] [text-wrap:balance]">
             All your upcoming Canvas deadlines in a cleaner, more user-friendly UI.
           </h1>
-          <p className="text-base text-slate-600 leading-relaxed max-w-xl">
+          <p className="text-base text-[var(--tarp-text-secondary)] leading-relaxed max-w-xl">
             Stop digging through separate Canvas course tabs to figure out what is due tonight. Link your Canvas feed or token once to get a unified To-do stream, class cards with upcoming previews, and a clean weekly calendar.
           </p>
 
-          <div className="space-y-4 pt-2 border-t border-slate-200">
+          <div className="space-y-4 pt-2 border-t border-[var(--tarp-border)]">
             <div className="flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-5 h-5 text-[var(--tarp-accent-text)] shrink-0 mt-0.5" />
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
+                <h3 className="text-sm font-semibold text-[var(--tarp-text)]">
                   Assigned, Missing, and Done buckets
                 </h3>
-                <p className="text-sm text-slate-600 mt-0.5">
+                <p className="text-sm text-[var(--tarp-text-muted)] mt-0.5">
                   Work is automatically grouped into Due today, This week, Next week, and Later in a clean, user-friendly To-do layout.
                 </p>
               </div>
             </div>
             <div className="flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-5 h-5 text-[var(--tarp-accent-text)] shrink-0 mt-0.5" />
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
+                <h3 className="text-sm font-semibold text-[var(--tarp-text)]">
                   Class cards with live upcoming previews
                 </h3>
-                <p className="text-sm text-slate-600 mt-0.5">
+                <p className="text-sm text-[var(--tarp-text-muted)] mt-0.5">
                   Every enrolled course displays its next three deadlines right on the card, plus one-click filtering.
                 </p>
               </div>
             </div>
             <div className="flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-5 h-5 text-[var(--tarp-accent-text)] shrink-0 mt-0.5" />
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">
+                <h3 className="text-sm font-semibold text-[var(--tarp-text)]">
                   Works even if your school locks API tokens
                 </h3>
-                <p className="text-sm text-slate-600 mt-0.5">
+                <p className="text-sm text-[var(--tarp-text-muted)] mt-0.5">
                   Use your Canvas Calendar Feed (.ics) link in three clicks, or connect a Personal Access Token for full submission and grade status.
                 </p>
               </div>
@@ -295,7 +312,7 @@ export function ConnectCanvasView({
           </div>
         </div>
 
-        {/* Right Form Column */}
+        {/* Right Connection Card */}
         <div className="lg:col-span-6">{formCard}</div>
       </div>
     </main>

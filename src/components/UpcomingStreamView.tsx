@@ -51,7 +51,7 @@ function AssignmentTypeIcon({ kind, color }: { kind: CanvasAssignment['kind']; c
   return (
     <div
       className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-      style={{ backgroundColor: `${color}18`, color }}
+      style={{ backgroundColor: `${color}22`, color }}
       aria-hidden="true"
     >
       <Icon className="w-4 h-4" />
@@ -136,7 +136,7 @@ export function UpcomingStreamView({
         <div
           role="tablist"
           aria-label="Assignment status filter"
-          className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg self-start overflow-x-auto max-w-full"
+          className="inline-flex items-center gap-1 p-1 bg-[var(--tarp-surface-track)] rounded-lg self-start overflow-x-auto max-w-full"
         >
           {(
             [
@@ -156,18 +156,18 @@ export function UpcomingStreamView({
                 onClick={() => onChangeStatusTab(tab.id)}
                 className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                   active
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
+                    : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
                 }`}
               >
                 <span>{tab.label}</span>
                 <span
                   className={`text-xs font-mono tabular-nums ${
                     tab.id === 'missing' && tab.count > 0 && !active
-                      ? 'text-red-600 font-semibold'
+                      ? 'text-red-600 dark:text-red-400 font-semibold'
                       : tab.id === 'past_due' && tab.count > 0 && !active
-                        ? 'text-amber-700 font-semibold'
-                        : 'text-slate-500'
+                        ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                        : 'text-[var(--tarp-text-muted)]'
                   }`}
                 >
                   {tab.count}
@@ -180,14 +180,14 @@ export function UpcomingStreamView({
         {/* Search + Course Dropdown */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[var(--tarp-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search assignments..."
               aria-label="Search assignments"
-              className="w-full sm:w-52 pl-9 pr-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+              className="w-full sm:w-52 pl-9 pr-3 py-1.5 text-sm bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-lg text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)] focus:border-[var(--tarp-accent)]"
             />
           </div>
 
@@ -195,7 +195,7 @@ export function UpcomingStreamView({
             aria-label="Filter by course"
             value={selectedCourseId ?? ''}
             onChange={(e) => onSelectCourse(e.target.value || null)}
-            className="px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 max-w-full sm:max-w-[200px]"
+            className="px-3 py-1.5 text-sm bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-lg text-[var(--tarp-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)] focus:border-[var(--tarp-accent)] max-w-full sm:max-w-[200px]"
           >
             <option value="">All classes</option>
             {courses.map((c) => (
@@ -208,14 +208,14 @@ export function UpcomingStreamView({
       </div>
 
       {connectionMode === 'ics' && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-lg bg-[var(--tarp-surface-strong)] border border-[var(--tarp-border)] text-xs text-[var(--tarp-text-secondary)]">
           <span>
             Calendar Feed (.ics) is read-only. Connect with a Canvas Access Token to turn in assignments directly here.
           </span>
           <button
             type="button"
             onClick={onSwitchAccount}
-            className="font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap"
+            className="font-semibold text-[var(--tarp-accent-text)] hover:underline whitespace-nowrap"
           >
             Connect Access Token
           </button>
@@ -224,9 +224,9 @@ export function UpcomingStreamView({
 
       {/* Empty State */}
       {visibleBuckets.length === 0 && (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center">
-          <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto mb-3" />
-          <h2 className="font-display text-lg font-semibold text-slate-900">
+        <div className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl p-10 text-center">
+          <CheckCircle2 className="w-10 h-10 text-emerald-600 dark:text-emerald-400 mx-auto mb-3" />
+          <h2 className="font-display text-lg font-semibold text-[var(--tarp-text)]">
             {statusTab === 'missing'
               ? connectionMode === 'ics'
                 ? 'Submission status unavailable in Calendar Feed'
@@ -237,7 +237,7 @@ export function UpcomingStreamView({
                   ? 'No completed assignments yet'
                   : 'You are all caught up'}
           </h2>
-          <p className="text-sm text-slate-600 mt-1 max-w-md mx-auto">
+          <p className="text-sm text-[var(--tarp-text-muted)] mt-1 max-w-md mx-auto">
             {searchQuery || selectedCourseId
               ? 'No assignments match your current course or search filter.'
               : statusTab === 'missing'
@@ -258,7 +258,7 @@ export function UpcomingStreamView({
                   setSearchQuery('');
                   onSelectCourse(null);
                 }}
-                className="px-4 py-2 text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
+                className="px-4 py-2 text-sm font-medium text-[var(--tarp-accent-text)] bg-[var(--tarp-accent-soft)] rounded-lg transition-colors"
               >
                 Clear filters
               </button>
@@ -268,14 +268,14 @@ export function UpcomingStreamView({
                 <button
                   type="button"
                   onClick={() => onChangeStatusTab('past_due')}
-                  className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                  className="px-4 py-2 text-sm font-medium text-[var(--tarp-text-secondary)] bg-[var(--tarp-surface-strong)] rounded-lg transition-colors"
                 >
                   View past due ({counts.pastDue})
                 </button>
                 <button
                   type="button"
                   onClick={onSwitchAccount}
-                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
+                  className="px-4 py-2 text-sm font-medium bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)] rounded-lg transition-colors"
                 >
                   Connect Access Token
                 </button>
@@ -292,31 +292,31 @@ export function UpcomingStreamView({
           return (
             <section
               key={bucket.id}
-              className="bg-white border border-slate-200 rounded-xl overflow-hidden"
+              className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl overflow-hidden"
             >
               <button
                 type="button"
                 onClick={() => toggleBucket(bucket)}
                 aria-expanded={open}
-                className="w-full px-5 py-3.5 flex items-center justify-between gap-4 text-left hover:bg-slate-50 transition-colors"
+                className="w-full px-5 py-3.5 flex items-center justify-between gap-4 text-left hover:bg-[var(--tarp-surface-muted)] transition-colors"
               >
                 <span className="flex items-center gap-2.5">
                   {open ? (
-                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                    <ChevronDown className="w-4 h-4 text-[var(--tarp-text-muted)] shrink-0" />
                   ) : (
-                    <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                    <ChevronRight className="w-4 h-4 text-[var(--tarp-text-muted)] shrink-0" />
                   )}
-                  <span className="font-display text-sm font-semibold text-slate-900">
+                  <span className="font-display text-sm font-semibold text-[var(--tarp-text)]">
                     {bucket.label}
                   </span>
                 </span>
-                <span className="text-xs font-mono tabular-nums text-slate-500">
+                <span className="text-xs font-mono tabular-nums text-[var(--tarp-text-muted)]">
                   {bucket.items.length}
                 </span>
               </button>
 
               {open && (
-                <ul className="divide-y divide-slate-100 border-t border-slate-100">
+                <ul className="divide-y divide-[var(--tarp-border-subtle)] border-t border-[var(--tarp-border-subtle)]">
                   {bucket.items.map((item) => {
                     const isLocalDone = localDoneIds.has(item.id);
                     const isCompleted =
@@ -348,7 +348,7 @@ export function UpcomingStreamView({
                     return (
                       <li
                         key={item.id}
-                        className="px-4 sm:px-5 py-3.5 flex items-center gap-3.5 hover:bg-slate-50/80 transition-colors"
+                        className="tarp-row px-4 sm:px-5 py-3.5 flex items-center gap-3.5 hover:bg-[var(--tarp-surface-muted)] transition-colors"
                       >
                         {/* Quick Complete Toggle */}
                         <button
@@ -363,7 +363,7 @@ export function UpcomingStreamView({
                           className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
                             isCompleted
                               ? 'bg-emerald-600 border-emerald-600 text-white'
-                              : 'border-slate-300 text-transparent hover:border-blue-600'
+                              : 'border-[var(--tarp-border-strong)] text-transparent hover:border-[var(--tarp-accent)]'
                           }`}
                         >
                           <Check className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -376,17 +376,19 @@ export function UpcomingStreamView({
                         <button
                           type="button"
                           onClick={() => onOpenAssignment(item)}
-                          className="flex-1 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                          className="flex-1 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tarp-accent)] rounded"
                         >
                           <p
                             className={`text-[15px] font-medium truncate ${
-                              isCompleted ? 'text-slate-500 line-through' : 'text-slate-900'
+                              isCompleted
+                                ? 'text-[var(--tarp-text-muted)] line-through'
+                                : 'text-[var(--tarp-text)]'
                             }`}
                           >
                             {item.title}
                           </p>
-                          <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-0.5 truncate">
-                            <span className="truncate font-medium text-slate-600">
+                          <div className="flex items-center gap-1.5 text-xs text-[var(--tarp-text-muted)] mt-0.5 truncate">
+                            <span className="truncate font-medium text-[var(--tarp-text-secondary)]">
                               {item.courseName}
                             </span>
                             {item.pointsPossible !== null && (
@@ -416,37 +418,43 @@ export function UpcomingStreamView({
                             <p
                               className={`text-xs font-mono tabular-nums ${
                                 item.status === 'missing' && !isCompleted
-                                  ? 'text-red-700 font-semibold'
+                                  ? 'text-red-700 dark:text-red-400 font-semibold'
                                   : (item.status === 'past_due' && !isCompleted) || isUrgent
-                                    ? 'text-amber-700 font-semibold'
-                                    : 'text-slate-600'
+                                    ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                    : 'text-[var(--tarp-text-muted)]'
                               }`}
                             >
                               {formatDueLabel(item.dueAt, now)}
                             </p>
                             <p className="text-xs mt-0.5 flex items-center justify-end gap-1">
                               {item.status === 'graded' ? (
-                                <span className="text-emerald-700 font-medium">
+                                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                                   Graded{item.grade ? ` (${item.grade})` : ''}
                                 </span>
                               ) : item.status === 'submitted' ? (
-                                <span className="text-emerald-700 font-medium">Turned in</span>
+                                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                  Turned in
+                                </span>
                               ) : isLocalDone ? (
-                                <span className="text-emerald-700 font-medium">Done</span>
+                                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                                  Done
+                                </span>
                               ) : item.status === 'missing' ? (
-                                <span className="inline-flex items-center gap-1 text-red-700 font-medium">
+                                <span className="inline-flex items-center gap-1 text-red-700 dark:text-red-400 font-medium">
                                   <AlertCircle className="w-3 h-3" />
                                   <span>Missing</span>
                                 </span>
                               ) : item.status === 'past_due' ? (
-                                <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                                <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-medium">
                                   <Clock className="w-3 h-3" />
                                   <span>Past due</span>
                                 </span>
                               ) : isUrgent ? (
-                                <span className="text-amber-700 font-medium">Due soon</span>
+                                <span className="text-amber-700 dark:text-amber-400 font-medium">
+                                  Due soon
+                                </span>
                               ) : (
-                                <span className="text-slate-500">Assigned</span>
+                                <span className="text-[var(--tarp-text-muted)]">Assigned</span>
                               )}
                             </p>
                           </div>
@@ -457,8 +465,8 @@ export function UpcomingStreamView({
                               onClick={() => onOpenTurnIn(item)}
                               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                                 item.status === 'submitted' || item.status === 'graded'
-                                  ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                                  : 'bg-blue-600 text-white hover:bg-blue-700'
+                                  ? 'bg-[var(--tarp-surface-strong)] text-[var(--tarp-text-secondary)] hover:opacity-90'
+                                  : 'bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)]'
                               }`}
                             >
                               {item.status === 'submitted' || item.status === 'graded'
@@ -474,7 +482,7 @@ export function UpcomingStreamView({
                               rel="noopener noreferrer"
                               aria-label={`Open ${item.title} in Canvas`}
                               title="Open in Canvas"
-                              className="p-2 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
+                              className="p-2 text-[var(--tarp-text-muted)] hover:text-[var(--tarp-accent-text)] hover:bg-[var(--tarp-accent-soft)] rounded-lg transition-colors"
                             >
                               <ExternalLink className="w-4 h-4" />
                             </a>

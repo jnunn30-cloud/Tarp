@@ -15,6 +15,8 @@ import { CourseGridView } from './components/CourseGridView.tsx';
 import { WeekCalendarView } from './components/WeekCalendarView.tsx';
 import { CblSheetsView } from './components/CblSheetsView.tsx';
 import { ClassSummaryView } from './components/ClassSummaryView.tsx';
+import { CommandCenterView } from './components/CommandCenterView.tsx';
+import { PersonalizationView } from './components/PersonalizationView.tsx';
 import { AssignmentDrawer } from './components/AssignmentDrawer.tsx';
 import {
   clearEncryptedCredentials,
@@ -23,6 +25,12 @@ import {
   saveLastCanvasDomain,
   type SavedCanvasInput,
 } from './utils/deviceVault.ts';
+import {
+  applyThemeToDocument,
+  loadPersonalization,
+  savePersonalization,
+  type PersonalizationSettings,
+} from './utils/themeManager.ts';
 
 const LOCAL_DONE_STORAGE_KEY = 'coursestream_local_done_ids_v1';
 
@@ -46,9 +54,14 @@ function saveLocalDoneIds(ids: Set<string>): void {
 }
 
 export default function App() {
+  const [personalization, setPersonalization] = useState<PersonalizationSettings>(() => {
+    const loaded = loadPersonalization();
+    applyThemeToDocument(loaded);
+    return loaded;
+  });
   const [initializing, setInitializing] = useState(true);
   const [workspace, setWorkspace] = useState<CanvasWorkspaceData | null>(null);
-  const [activeView, setActiveView] = useState<WorkspaceView>('upcoming');
+  const [activeView, setActiveView] = useState<WorkspaceView>(() => loadPersonalization().defaultHomeView);
   const [statusTab, setStatusTab] = useState<TodoStatusTab>('assigned');
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [selectedAssignment, setSelectedAssignment] = useState<CanvasAssignment | null>(null);
@@ -134,7 +147,7 @@ export default function App() {
         if (!silent) {
           setSelectedCourseId(null);
           setShowSwitchModal(false);
-          setActiveView('upcoming');
+          setActiveView(personalization.defaultHomeView);
         }
         setSyncError(null);
         return true;
@@ -149,7 +162,7 @@ export default function App() {
         }
       }
     },
-    []
+    [personalization.defaultHomeView]
   );
 
   const fetchCblData = useCallback(async () => {
@@ -196,8 +209,10 @@ export default function App() {
         throw new Error(json.error || 'Could not sync with Canvas.');
       }
       setWorkspace(json.data);
-      if (activeView === 'cbl') {
-        void fetchCblData();
+      if (activeView === 'cbl' || activeView === 'command' || activeView === 'summary') {
+        if (json.data.mode === 'token') {
+          void fetchCblData();
+        }
       }
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Failed to sync with Canvas.');
@@ -267,13 +282,33 @@ export default function App() {
       setSelectedAssignment(null);
       setFocusSubmitSection(false);
       setShowSwitchModal(false);
-      setActiveView('upcoming');
+      setActiveView('command');
       setStatusTab('assigned');
       setSyncError(null);
       setConnectError(null);
       setLogoutNotice('You have been logged out and your saved Canvas credentials on this device were cleared.');
       setIsLoggingOut(false);
     }
+  }
+
+  useEffect(() => {
+    applyThemeToDocument(personalization);
+    savePersonalization(personalization);
+  }, [personalization]);
+
+  function handleUpdatePersonalization(patch: Partial<PersonalizationSettings>) {
+    setPersonalization((prev) => ({ ...prev, ...patch }));
+  }
+
+  function handleResetPersonalization() {
+    const defaults: PersonalizationSettings = {
+      themeId: 'light',
+      showBackdropPattern: true,
+      compactDensity: false,
+      defaultHomeView: 'command',
+      customNickname: '',
+    };
+    setPersonalization(defaults);
   }
 
   function handleToggleLocalDone(assignmentId: string) {
@@ -320,6 +355,18 @@ export default function App() {
     );
   }
 
+  useEffect(() => {
+    if (
+      workspace?.mode === 'token' &&
+      (activeView === 'command' || activeView === 'summary' || activeView === 'cbl') &&
+      !cblData &&
+      !isCblLoading &&
+      !cblError
+    ) {
+      void fetchCblData();
+    }
+  }, [workspace?.mode, activeView, cblData, isCblLoading, cblError, fetchCblData]);
+
   function handleSelectView(view: WorkspaceView) {
     setActiveView(view);
     if (view === 'missing') {
@@ -327,7 +374,7 @@ export default function App() {
     } else if (view === 'upcoming' && statusTab === 'missing') {
       setStatusTab('assigned');
     } else if (
-      (view === 'cbl' || view === 'summary') &&
+      (view === 'cbl' || view === 'summary' || view === 'command') &&
       workspace?.mode === 'token' &&
       !cblData &&
       !isCblLoading
@@ -384,7 +431,7 @@ export default function App() {
   }, [workspace, localDoneIds]);
 
   return (
-    <div className="min-h-screen bg-[#f8f9fa] text-slate-900 flex flex-col">
+    <div className="min-h-screen tarp-canvas-bg flex flex-col">
       <TopBar
         connected={Boolean(workspace)}
         activeView={activeView}
@@ -393,10 +440,15 @@ export default function App() {
           if (workspace) {
             void syncFromCanvas();
           } else {
-            const target =
-              document.getElementById('canvas-ics-input') ??
-              document.getElementById('canvas-domain-input');
-            target?.focus();
+            if (activeView === 'personalize') {
+              setActiveView('command');
+            }
+            requestAnimationFrame(() => {
+              const target =
+                document.getElementById('canvas-ics-input') ??
+                document.getElementById('canvas-domain-input');
+              target?.focus();
+            });
           }
         }}
         onLogout={() => void handleLogout()}
@@ -407,29 +459,39 @@ export default function App() {
 
       {initializing ? (
         <main className="max-w-[960px] w-full mx-auto px-4 sm:px-6 py-8 space-y-4">
-          <div className="h-10 w-64 bg-slate-200/80 rounded-lg animate-pulse" />
-          <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+          <div className="h-10 w-64 bg-[var(--tarp-surface-strong)] rounded-lg animate-pulse" />
+          <div className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl divide-y divide-[var(--tarp-border-subtle)]">
             {[1, 2, 3, 4].map((row) => (
               <div key={row} className="px-5 py-4 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 flex-1">
-                  <div className="w-9 h-9 rounded-lg bg-slate-200/70 animate-pulse" />
+                  <div className="w-9 h-9 rounded-lg bg-[var(--tarp-surface-strong)] animate-pulse" />
                   <div className="space-y-2 flex-1 max-w-md">
-                    <div className="h-4 w-3/4 bg-slate-200/80 rounded animate-pulse" />
-                    <div className="h-3 w-1/2 bg-slate-200/60 rounded animate-pulse" />
+                    <div className="h-4 w-3/4 bg-[var(--tarp-surface-strong)] rounded animate-pulse" />
+                    <div className="h-3 w-1/2 bg-[var(--tarp-surface-muted)] rounded animate-pulse" />
                   </div>
                 </div>
-                <div className="h-4 w-24 bg-slate-200/70 rounded animate-pulse" />
+                <div className="h-4 w-24 bg-[var(--tarp-surface-strong)] rounded animate-pulse" />
               </div>
             ))}
           </div>
         </main>
       ) : !workspace ? (
-        <ConnectCanvasView
-          onConnect={handleConnect}
-          isConnecting={isConnecting}
-          errorMessage={connectError}
-          noticeMessage={logoutNotice}
-        />
+        activeView === 'personalize' ? (
+          <main className="flex-1 min-w-0">
+            <PersonalizationView
+              settings={personalization}
+              onUpdateSettings={handleUpdatePersonalization}
+              onResetDefaults={handleResetPersonalization}
+            />
+          </main>
+        ) : (
+          <ConnectCanvasView
+            onConnect={handleConnect}
+            isConnecting={isConnecting}
+            errorMessage={connectError}
+            noticeMessage={logoutNotice}
+          />
+        )
       ) : (
         <div className="flex-1 flex max-w-[1440px] w-full mx-auto">
           <CourseSidebar
@@ -458,7 +520,7 @@ export default function App() {
               <div className="max-w-[960px] mx-auto px-4 sm:px-6 pt-5">
                 <div
                   role="alert"
-                  className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800 flex items-center justify-between gap-4"
+                  className="p-3.5 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-sm text-red-800 dark:text-red-300 flex items-center justify-between gap-4"
                 >
                   <span>{syncError}</span>
                   <button
@@ -473,7 +535,7 @@ export default function App() {
             )}
 
             {/* Mobile Account Strip */}
-            <div className="lg:hidden px-4 pt-4 flex items-center justify-between gap-2 text-xs text-slate-600">
+            <div className="lg:hidden px-4 pt-4 flex items-center justify-between gap-2 text-xs text-[var(--tarp-text-muted)]">
               <span className="truncate">
                 {workspace.user.name} · {workspace.user.institutionHost}
               </span>
@@ -484,7 +546,7 @@ export default function App() {
                     setConnectError(null);
                     setShowSwitchModal(true);
                   }}
-                  className="font-medium text-blue-700"
+                  className="font-medium text-[var(--tarp-accent-text)]"
                 >
                   Switch
                 </button>
@@ -492,12 +554,57 @@ export default function App() {
                   type="button"
                   onClick={() => void handleLogout()}
                   disabled={isLoggingOut}
-                  className="font-medium text-slate-500 hover:text-red-700 disabled:opacity-60"
+                  className="font-medium text-[var(--tarp-text-muted)] hover:text-red-600 dark:hover:text-red-400 disabled:opacity-60"
                 >
                   {isLoggingOut ? 'Logging out...' : 'Log out'}
                 </button>
               </div>
             </div>
+
+            {activeView === 'command' && (
+              <CommandCenterView
+                user={workspace.user}
+                customNickname={personalization.customNickname}
+                syncedAt={workspace.syncedAt}
+                connectionMode={workspace.mode}
+                courses={workspace.courses}
+                assignments={workspace.assignments}
+                cblData={cblData}
+                selectedCourseId={selectedCourseId}
+                onClearCourseFilter={() => setSelectedCourseId(null)}
+                localDoneIds={localDoneIds}
+                onToggleLocalDone={handleToggleLocalDone}
+                onOpenAssignment={(item) => {
+                  setFocusSubmitSection(false);
+                  setSelectedAssignment(item);
+                }}
+                onOpenTurnIn={(item) => {
+                  setFocusSubmitSection(true);
+                  setSelectedAssignment(item);
+                }}
+                onNavigate={(view, options) => {
+                  if (options && 'courseId' in options) {
+                    setSelectedCourseId(options.courseId ?? null);
+                  }
+                  if (options?.statusTab) {
+                    setStatusTab(options.statusTab);
+                  }
+                  handleSelectView(view);
+                }}
+                onSwitchAccount={() => {
+                  setConnectError(null);
+                  setShowSwitchModal(true);
+                }}
+              />
+            )}
+
+            {activeView === 'personalize' && (
+              <PersonalizationView
+                settings={personalization}
+                onUpdateSettings={handleUpdatePersonalization}
+                onResetDefaults={handleResetPersonalization}
+              />
+            )}
 
             {(activeView === 'upcoming' || activeView === 'missing') && (
               <UpcomingStreamView

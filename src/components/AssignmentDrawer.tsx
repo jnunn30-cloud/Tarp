@@ -255,22 +255,22 @@ export function AssignmentDrawer({
     >
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-slate-900/35 transition-opacity"
+        className="fixed inset-0 bg-slate-950/45 transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Slide-over Panel */}
-      <div className="relative z-10 w-full max-w-lg bg-white h-full border-l border-slate-200 flex flex-col shadow-xl">
+      <div className="relative z-10 w-full max-w-lg bg-[var(--tarp-surface)] h-full border-l border-[var(--tarp-border)] flex flex-col shadow-xl">
         {/* Top Drawer Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="px-6 py-4 border-b border-[var(--tarp-border)] flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <span
               aria-hidden="true"
               className="w-3 h-3 rounded-xs shrink-0"
               style={{ backgroundColor: assignment.courseColor }}
             />
-            <span className="text-sm font-medium text-slate-700 truncate">
+            <span className="text-sm font-medium text-[var(--tarp-text-secondary)] truncate">
               {assignment.courseName}
             </span>
           </div>
@@ -278,7 +278,7 @@ export function AssignmentDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close assignment details"
-            className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
+            className="p-2 text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)] hover:bg-[var(--tarp-surface-strong)] rounded-lg transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -289,14 +289,14 @@ export function AssignmentDrawer({
           <div>
             <h2
               id="drawer-assignment-title"
-              className="font-display text-2xl font-bold text-slate-900 leading-snug"
+              className="font-display text-2xl font-bold text-[var(--tarp-text)] leading-snug"
             >
               {assignment.title}
             </h2>
 
-            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--tarp-text-muted)]">
               <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-                <Calendar className="w-4 h-4 text-slate-400" />
+                <Calendar className="w-4 h-4" />
                 <span>{formatDueLabel(assignment.dueAt)}</span>
               </span>
 
@@ -304,7 +304,7 @@ export function AssignmentDrawer({
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1.5 tabular-nums">
-                    <Award className="w-4 h-4 text-slate-400" />
+                    <Award className="w-4 h-4" />
                     <span>
                       {assignment.score !== null
                         ? `${assignment.score} / ${assignment.pointsPossible} pts`
@@ -317,13 +317,13 @@ export function AssignmentDrawer({
           </div>
 
           {/* Status Row */}
-          <div className="py-3.5 px-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-4">
+          <div className="py-3.5 px-4 rounded-xl bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border)] flex items-center justify-between gap-4">
             <div className="flex items-center gap-2.5">
               {isCompleted ? (
                 <>
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <div>
-                    <p className="text-sm font-semibold text-emerald-800">
+                    <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
                       {assignment.status === 'graded'
                         ? `Graded${assignment.grade ? ` — ${assignment.grade}` : ''}`
                         : assignment.status === 'submitted'
@@ -331,7 +331,7 @@ export function AssignmentDrawer({
                           : 'Marked as done'}
                     </p>
                     {assignment.submittedAt && (
-                      <p className="text-xs text-slate-500 font-mono tabular-nums">
+                      <p className="text-xs text-[var(--tarp-text-muted)] font-mono tabular-nums">
                         Submitted {formatDueLabel(assignment.submittedAt)}
                       </p>
                     )}
@@ -339,20 +339,24 @@ export function AssignmentDrawer({
                 </>
               ) : assignment.status === 'missing' ? (
                 <>
-                  <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+                  <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
                   <div>
-                    <p className="text-sm font-semibold text-red-800">Missing in Canvas</p>
-                    <p className="text-xs text-slate-600">
+                    <p className="text-sm font-semibold text-red-800 dark:text-red-300">
+                      Missing in Canvas
+                    </p>
+                    <p className="text-xs text-[var(--tarp-text-muted)]">
                       Flagged as missing with no submission recorded
                     </p>
                   </div>
                 </>
               ) : assignment.status === 'past_due' ? (
                 <>
-                  <Clock className="w-5 h-5 text-amber-600 shrink-0" />
+                  <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
                   <div>
-                    <p className="text-sm font-semibold text-amber-800">Past due date</p>
-                    <p className="text-xs text-slate-600">
+                    <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+                      Past due date
+                    </p>
+                    <p className="text-xs text-[var(--tarp-text-muted)]">
                       {connectionMode === 'ics'
                         ? 'Due date passed · Calendar feeds do not include submission status'
                         : 'Due date passed · Not flagged missing in Canvas'}
@@ -361,11 +365,11 @@ export function AssignmentDrawer({
                 </>
               ) : (
                 <>
-                  <Calendar className="w-5 h-5 text-blue-600 shrink-0" />
+                  <Calendar className="w-5 h-5 text-[var(--tarp-accent-text)] shrink-0" />
                   <div>
-                    <p className="text-sm font-semibold text-slate-900">Assigned</p>
+                    <p className="text-sm font-semibold text-[var(--tarp-text)]">Assigned</p>
                     {assignment.submissionTypes.length > 0 && (
-                      <p className="text-xs text-slate-600">
+                      <p className="text-xs text-[var(--tarp-text-muted)]">
                         {assignment.submissionTypes.map(formatSubmissionType).join(', ')}
                       </p>
                     )}
@@ -380,7 +384,7 @@ export function AssignmentDrawer({
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 isLocalDone
                   ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                  : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                  : 'bg-[var(--tarp-surface)] border border-[var(--tarp-border-strong)] text-[var(--tarp-text-secondary)] hover:bg-[var(--tarp-surface-strong)]'
               }`}
             >
               <Check className="w-3.5 h-3.5" />
@@ -391,19 +395,21 @@ export function AssignmentDrawer({
           {/* Your Work / Turn In Section */}
           <section
             ref={yourWorkRef}
-            className="border border-slate-200 rounded-xl p-4 space-y-4 bg-white"
+            className="border border-[var(--tarp-border)] rounded-xl p-4 space-y-4 bg-[var(--tarp-surface)]"
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-semibold text-slate-900">Your work</h3>
+              <h3 className="font-display text-sm font-semibold text-[var(--tarp-text)]">
+                Your work
+              </h3>
               {assignment.allowedExtensions && assignment.allowedExtensions.length > 0 && (
-                <span className="text-xs font-mono text-slate-500">
+                <span className="text-xs font-mono text-[var(--tarp-text-muted)]">
                   Allowed: {assignment.allowedExtensions.map((ext) => `.${ext}`).join(', ')}
                 </span>
               )}
             </div>
 
             {connectionMode === 'ics' ? (
-              <div className="space-y-3 text-sm text-slate-600">
+              <div className="space-y-3 text-sm text-[var(--tarp-text-muted)]">
                 <p>
                   Calendar Feed mode is read-only. Connect with a Canvas Access Token to turn in files, website links, or text entries directly from Tarp.
                 </p>
@@ -413,21 +419,21 @@ export function AssignmentDrawer({
                     onClose();
                     onSwitchAccount();
                   }}
-                  className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+                  className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)] transition-colors"
                 >
                   Switch to Access Token
                 </button>
               </div>
             ) : assignment.lockedForUser ? (
-              <div className="flex items-start gap-2.5 text-sm text-slate-600">
-                <Lock className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+              <div className="flex items-start gap-2.5 text-sm text-[var(--tarp-text-muted)]">
+                <Lock className="w-4 h-4 shrink-0 mt-0.5" />
                 <p>
                   {assignment.lockExplanation ||
                     'Submissions are currently locked for this assignment in Canvas.'}
                 </p>
               </div>
             ) : !canDirectSubmit ? (
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-[var(--tarp-text-muted)]">
                 {assignment.kind === 'quiz'
                   ? 'Canvas quizzes must be taken directly in Canvas.'
                   : assignment.submissionTypes.includes('external_tool')
@@ -442,7 +448,7 @@ export function AssignmentDrawer({
                   <div
                     role="tablist"
                     aria-label="Submission type"
-                    className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
+                    className="flex items-center gap-1 p-1 bg-[var(--tarp-surface-strong)] rounded-lg"
                   >
                     {supportedTypes.map((type) => {
                       const active = activeSubType === type;
@@ -466,8 +472,8 @@ export function AssignmentDrawer({
                           }}
                           className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                             active
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
+                              : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
                           }`}
                         >
                           <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -494,15 +500,17 @@ export function AssignmentDrawer({
                     />
 
                     {selectedFiles.length > 0 && (
-                      <ul className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                      <ul className="divide-y divide-[var(--tarp-border-subtle)] border border-[var(--tarp-border)] rounded-lg">
                         {selectedFiles.map((file, idx) => (
                           <li
                             key={`${file.name}-${idx}`}
                             className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
                           >
                             <div className="min-w-0">
-                              <p className="font-medium text-slate-800 truncate">{file.name}</p>
-                              <p className="text-slate-500 font-mono tabular-nums">
+                              <p className="font-medium text-[var(--tarp-text)] truncate">
+                                {file.name}
+                              </p>
+                              <p className="text-[var(--tarp-text-muted)] font-mono tabular-nums">
                                 {formatBytes(file.size)}
                               </p>
                             </div>
@@ -510,7 +518,7 @@ export function AssignmentDrawer({
                               type="button"
                               onClick={() => removeFile(idx)}
                               aria-label={`Remove ${file.name}`}
-                              className="p-1.5 text-slate-400 hover:text-red-700 rounded"
+                              className="p-1.5 text-[var(--tarp-text-muted)] hover:text-red-600 dark:hover:text-red-400 rounded"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -523,7 +531,7 @@ export function AssignmentDrawer({
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={isSubmitting}
-                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-dashed border-slate-300 text-sm font-medium text-slate-700 hover:border-blue-500 hover:text-blue-700 hover:bg-blue-50/40 transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-dashed border-[var(--tarp-border-strong)] text-sm font-medium text-[var(--tarp-text-secondary)] hover:border-[var(--tarp-accent)] hover:text-[var(--tarp-accent-text)] hover:bg-[var(--tarp-accent-soft)] transition-colors"
                     >
                       <Upload className="w-4 h-4" />
                       <span>{selectedFiles.length > 0 ? 'Add another file' : 'Add file'}</span>
@@ -535,7 +543,7 @@ export function AssignmentDrawer({
                   <div>
                     <label
                       htmlFor="canvas-text-entry"
-                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                      className="block text-xs font-medium text-[var(--tarp-text-secondary)] mb-1.5"
                     >
                       {activeSubType === 'discussion_topic'
                         ? 'Discussion reply'
@@ -551,7 +559,7 @@ export function AssignmentDrawer({
                           ? 'Write your reply to post to this Canvas discussion...'
                           : 'Write or paste your assignment response...'
                       }
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                      className="w-full px-3 py-2 text-sm bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border-strong)] rounded-lg text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)]"
                     />
                   </div>
                 )}
@@ -560,7 +568,7 @@ export function AssignmentDrawer({
                   <div>
                     <label
                       htmlFor="canvas-url-entry"
-                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                      className="block text-xs font-medium text-[var(--tarp-text-secondary)] mb-1.5"
                     >
                       Website or shared document URL
                     </label>
@@ -570,7 +578,7 @@ export function AssignmentDrawer({
                       value={urlInput}
                       onChange={(e) => setUrlInput(e.target.value)}
                       placeholder="https://docs.google.com/..."
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                      className="w-full px-3 py-2 text-sm bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border-strong)] rounded-lg text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)]"
                     />
                   </div>
                 )}
@@ -579,7 +587,7 @@ export function AssignmentDrawer({
                   <div>
                     <label
                       htmlFor="canvas-submission-comment"
-                      className="block text-xs font-medium text-slate-600 mb-1"
+                      className="block text-xs font-medium text-[var(--tarp-text-muted)] mb-1"
                     >
                       Comment for teacher (optional)
                     </label>
@@ -589,7 +597,7 @@ export function AssignmentDrawer({
                       value={commentText}
                       onChange={(e) => setCommentText(e.target.value)}
                       placeholder="Add a note with your submission..."
-                      className="w-full px-3 py-1.5 text-sm border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                      className="w-full px-3 py-1.5 text-sm bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border)] rounded-lg text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)]"
                     />
                   </div>
                 )}
@@ -597,7 +605,7 @@ export function AssignmentDrawer({
                 {submitError && (
                   <div
                     role="alert"
-                    className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800"
+                    className="p-3 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-300"
                   >
                     {submitError}
                   </div>
@@ -606,7 +614,7 @@ export function AssignmentDrawer({
                 {justSubmitted && (
                   <div
                     role="status"
-                    className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium"
+                    className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-xs text-emerald-800 dark:text-emerald-300 font-medium"
                   >
                     Turned in! Your submission has been recorded on Canvas.
                   </div>
@@ -615,7 +623,7 @@ export function AssignmentDrawer({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 transition-colors"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-semibold bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)] disabled:opacity-60 transition-colors"
                 >
                   <Send className="w-4 h-4" />
                   <span>
@@ -632,11 +640,11 @@ export function AssignmentDrawer({
 
           {/* Instructions */}
           <div className="space-y-2.5">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--tarp-text-muted)]">
               Instructions
             </h3>
             {paragraphs.length > 0 ? (
-              <div className="space-y-3 text-sm text-slate-700 leading-relaxed">
+              <div className="space-y-3 text-sm text-[var(--tarp-text-secondary)] leading-relaxed">
                 {paragraphs.map((para, idx) => (
                   <p key={idx} className="whitespace-pre-line">
                     {para}
@@ -644,7 +652,7 @@ export function AssignmentDrawer({
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-[var(--tarp-text-muted)]">
                 No written description was included with this assignment. Open it in Canvas to view full details or attached files.
               </p>
             )}
@@ -652,8 +660,8 @@ export function AssignmentDrawer({
 
           {/* Extracted Safe Links */}
           {assignment.links.length > 0 && (
-            <div className="space-y-2.5 pt-2 border-t border-slate-100">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <div className="space-y-2.5 pt-2 border-t border-[var(--tarp-border-subtle)]">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--tarp-text-muted)]">
                 Resources &amp; links
               </h3>
               <ul className="space-y-1.5">
@@ -663,7 +671,7 @@ export function AssignmentDrawer({
                       href={link.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 text-sm text-blue-700 hover:underline break-all"
+                      className="inline-flex items-center gap-2 text-sm text-[var(--tarp-accent-text)] hover:underline break-all"
                     >
                       <LinkIcon className="w-3.5 h-3.5 shrink-0" />
                       <span>{link.label}</span>
@@ -676,11 +684,11 @@ export function AssignmentDrawer({
         </div>
 
         {/* Footer CTA */}
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+        <div className="px-6 py-4 border-t border-[var(--tarp-border)] bg-[var(--tarp-surface-muted)] flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-200/70 transition-colors"
+            className="px-4 py-2 rounded-lg text-sm font-medium text-[var(--tarp-text-secondary)] hover:bg-[var(--tarp-surface-strong)] transition-colors"
           >
             Close
           </button>
@@ -690,7 +698,7 @@ export function AssignmentDrawer({
               href={assignment.htmlUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-white border border-slate-300 text-slate-800 hover:bg-slate-100 transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--tarp-surface)] border border-[var(--tarp-border-strong)] text-[var(--tarp-text)] hover:bg-[var(--tarp-surface-strong)] transition-colors"
             >
               <span>Open in Canvas</span>
               <ExternalLink className="w-4 h-4" />

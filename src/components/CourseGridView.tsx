@@ -75,10 +75,12 @@ export function CourseGridView({
   if (courses.length === 0) {
     return (
       <div className="max-w-[960px] mx-auto px-4 sm:px-6 py-10">
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center">
-          <BookOpen className="w-10 h-10 text-slate-400 mx-auto mb-3" />
-          <h2 className="font-display text-lg font-semibold text-slate-900">No active courses found</h2>
-          <p className="text-sm text-slate-600 mt-1">
+        <div className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl p-10 text-center">
+          <BookOpen className="w-10 h-10 text-[var(--tarp-text-muted)] mx-auto mb-3" />
+          <h2 className="font-display text-lg font-semibold text-[var(--tarp-text)]">
+            No active courses found
+          </h2>
+          <p className="text-sm text-[var(--tarp-text-muted)] mt-1">
             Try syncing Canvas or checking that your courses have upcoming deadlines.
           </p>
         </div>
@@ -89,8 +91,8 @@ export function CourseGridView({
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6">
       <div className="mb-5 flex items-baseline justify-between gap-4">
-        <h1 className="font-display text-xl font-bold text-slate-900">Your classes</h1>
-        <span className="text-sm text-slate-500 tabular-nums">
+        <h1 className="font-display text-xl font-bold text-[var(--tarp-text)]">Your classes</h1>
+        <span className="text-sm text-[var(--tarp-text-muted)] tabular-nums">
           {courses.length} {courses.length === 1 ? 'course' : 'courses'}
         </span>
       </div>
@@ -105,7 +107,11 @@ export function CourseGridView({
           });
 
           const upcomingItems = courseItems
-            .filter((a) => a.status === 'assigned' && (!a.dueAt || Date.parse(a.dueAt) >= nowMs - 1000 * 60 * 60 * 12))
+            .filter(
+              (a) =>
+                a.status === 'assigned' &&
+                (!a.dueAt || Date.parse(a.dueAt) >= nowMs - 1000 * 60 * 60 * 12)
+            )
             .slice(0, 3);
 
           const missingCount = courseItems.filter((a) => a.status === 'missing').length;
@@ -114,9 +120,9 @@ export function CourseGridView({
           return (
             <article
               key={course.id}
-              className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col hover:border-slate-300 transition-colors"
+              className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl overflow-hidden flex flex-col hover:border-[var(--tarp-border-strong)] transition-colors"
             >
-              {/* Classroom-style Course Header Banner */}
+              {/* Course Header Banner */}
               <div
                 className="relative h-28 p-5 flex flex-col justify-between overflow-hidden"
                 style={{ backgroundColor: course.color }}
@@ -150,20 +156,22 @@ export function CourseGridView({
               <div className="p-4 flex-1 flex flex-col justify-between min-h-[124px]">
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-2.5">
-                    <span className="text-xs font-medium text-slate-500">Upcoming work</span>
+                    <span className="text-xs font-medium text-[var(--tarp-text-muted)]">
+                      Upcoming work
+                    </span>
                     {missingCount > 0 ? (
-                      <span className="text-xs font-medium text-red-700 tabular-nums">
+                      <span className="text-xs font-medium text-red-700 dark:text-red-400 tabular-nums">
                         {missingCount} missing
                       </span>
                     ) : pastDueCount > 0 ? (
-                      <span className="text-xs font-medium text-amber-700 tabular-nums">
+                      <span className="text-xs font-medium text-amber-700 dark:text-amber-400 tabular-nums">
                         {pastDueCount} past due
                       </span>
                     ) : null}
                   </div>
 
                   {upcomingItems.length === 0 ? (
-                    <p className="text-sm text-slate-500 py-2">
+                    <p className="text-sm text-[var(--tarp-text-muted)] py-2">
                       No upcoming work due soon.
                     </p>
                   ) : (
@@ -173,12 +181,12 @@ export function CourseGridView({
                           <button
                             type="button"
                             onClick={() => onOpenAssignment(item)}
-                            className="w-full text-left group rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                            className="w-full text-left group rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tarp-accent)]"
                           >
-                            <p className="text-xs font-mono tabular-nums text-slate-500">
+                            <p className="text-xs font-mono tabular-nums text-[var(--tarp-text-muted)]">
                               {formatShortDueDate(item.dueAt)}
                             </p>
-                            <p className="text-sm font-medium text-slate-800 truncate group-hover:text-blue-700 group-hover:underline">
+                            <p className="text-sm font-medium text-[var(--tarp-text)] truncate group-hover:text-[var(--tarp-accent-text)] group-hover:underline">
                               {item.title}
                             </p>
                           </button>
@@ -190,8 +198,8 @@ export function CourseGridView({
               </div>
 
               {/* Footer Actions */}
-              <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between gap-3 bg-slate-50/40">
-                <div className="text-xs text-slate-600 tabular-nums truncate">
+              <div className="px-4 py-3 border-t border-[var(--tarp-border-subtle)] flex items-center justify-between gap-3 bg-[var(--tarp-surface-muted)]">
+                <div className="text-xs text-[var(--tarp-text-muted)] tabular-nums truncate">
                   {course.currentScore !== null && course.currentScore !== undefined
                     ? `Grade: ${course.currentScore}%${course.currentGrade ? ` (${course.currentGrade})` : ''}`
                     : `${courseItems.length} open`}
@@ -203,7 +211,7 @@ export function CourseGridView({
                       href={course.htmlUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]"
                       title="Open course in Canvas"
                     >
                       <span>Canvas</span>
@@ -213,7 +221,7 @@ export function CourseGridView({
                   <button
                     type="button"
                     onClick={() => onSelectCourseWork(course.id)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--tarp-accent-text)] hover:underline"
                   >
                     <span>View work</span>
                     <ArrowRight className="w-3.5 h-3.5" />
