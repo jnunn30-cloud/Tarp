@@ -7,6 +7,7 @@ export type WorkspaceView =
   | 'calendar'
   | 'summary'
   | 'cbl'
+  | 'tutor'
   | 'personalize'
   | 'missing';
 
@@ -28,6 +29,7 @@ const NAV_ITEMS: Array<{ id: WorkspaceView; label: string }> = [
   { id: 'calendar', label: 'Calendar' },
   { id: 'summary', label: 'Summary' },
   { id: 'cbl', label: 'CBL Sheets' },
+  { id: 'tutor', label: 'Tutor' },
   { id: 'personalize', label: 'Personalize' },
 ];
 
@@ -43,7 +45,7 @@ export function TopBar({
 }: TopBarProps) {
   const visibleNavItems = connected
     ? NAV_ITEMS
-    : NAV_ITEMS.filter((item) => item.id === 'personalize');
+    : NAV_ITEMS.filter((item) => item.id === 'tutor' || item.id === 'personalize');
 
   return (
     <header className="sticky top-0 z-30 bg-[var(--tarp-surface)] border-b border-[var(--tarp-border)] transition-colors">

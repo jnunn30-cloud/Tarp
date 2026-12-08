@@ -16,6 +16,7 @@ import {
   Send,
   Lock,
   MessageSquare,
+  Sparkles,
 } from 'lucide-react';
 import type {
   CanvasAssignment,
@@ -40,6 +41,7 @@ interface AssignmentDrawerProps {
   onSubmissionSuccess: (result: SubmitAssignmentResult) => void;
   onSwitchAccount: () => void;
   focusSubmitSection?: boolean;
+  onAskTutor?: (assignment: CanvasAssignment) => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -58,6 +60,7 @@ export function AssignmentDrawer({
   onSubmissionSuccess,
   onSwitchAccount,
   focusSubmitSection = false,
+  onAskTutor,
 }: AssignmentDrawerProps) {
   const supportedTypes = useMemo<DirectSubmissionType[]>(() => {
     if (!assignment) return [];
@@ -693,17 +696,30 @@ export function AssignmentDrawer({
             Close
           </button>
 
-          {assignment.htmlUrl && (
-            <a
-              href={assignment.htmlUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--tarp-surface)] border border-[var(--tarp-border-strong)] text-[var(--tarp-text)] hover:bg-[var(--tarp-surface-strong)] transition-colors"
-            >
-              <span>Open in Canvas</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
-          )}
+          <div className="flex items-center gap-2">
+            {onAskTutor && (
+              <button
+                type="button"
+                onClick={() => onAskTutor(assignment)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold bg-[var(--tarp-accent-soft)] border border-[var(--tarp-accent-border)] text-[var(--tarp-accent-text)] hover:opacity-90 transition-opacity"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>Ask Tutor</span>
+              </button>
+            )}
+
+            {assignment.htmlUrl && (
+              <a
+                href={assignment.htmlUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--tarp-surface)] border border-[var(--tarp-border-strong)] text-[var(--tarp-text)] hover:bg-[var(--tarp-surface-strong)] transition-colors"
+              >
+                <span>Open in Canvas</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            )}
+          </div>
         </div>
       </div>
     </div>

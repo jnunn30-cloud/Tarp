@@ -17,6 +17,7 @@ import { CblSheetsView } from './components/CblSheetsView.tsx';
 import { ClassSummaryView } from './components/ClassSummaryView.tsx';
 import { CommandCenterView } from './components/CommandCenterView.tsx';
 import { PersonalizationView } from './components/PersonalizationView.tsx';
+import { AiTutorView } from './components/AiTutorView.tsx';
 import { AssignmentDrawer } from './components/AssignmentDrawer.tsx';
 import {
   clearEncryptedCredentials,
@@ -65,6 +66,7 @@ export default function App() {
   const [statusTab, setStatusTab] = useState<TodoStatusTab>('assigned');
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [selectedAssignment, setSelectedAssignment] = useState<CanvasAssignment | null>(null);
+  const [tutorAssignmentId, setTutorAssignmentId] = useState<string | null>(null);
   const [focusSubmitSection, setFocusSubmitSection] = useState(false);
   const [localDoneIds, setLocalDoneIds] = useState<Set<string>>(() => loadLocalDoneIds());
 
@@ -280,6 +282,7 @@ export default function App() {
       setCblError(null);
       setSelectedCourseId(null);
       setSelectedAssignment(null);
+      setTutorAssignmentId(null);
       setFocusSubmitSection(false);
       setShowSwitchModal(false);
       setActiveView('command');
@@ -440,7 +443,7 @@ export default function App() {
           if (workspace) {
             void syncFromCanvas();
           } else {
-            if (activeView === 'personalize') {
+            if (activeView === 'personalize' || activeView === 'tutor') {
               setActiveView('command');
             }
             requestAnimationFrame(() => {
@@ -482,6 +485,16 @@ export default function App() {
               settings={personalization}
               onUpdateSettings={handleUpdatePersonalization}
               onResetDefaults={handleResetPersonalization}
+            />
+          </main>
+        ) : activeView === 'tutor' ? (
+          <main className="flex-1 min-w-0">
+            <AiTutorView
+              courses={[]}
+              assignments={[]}
+              selectedAssignmentId={null}
+              onSelectAssignmentId={() => {}}
+              connected={false}
             />
           </main>
         ) : (
@@ -710,6 +723,16 @@ export default function App() {
                 }}
               />
             )}
+
+            {activeView === 'tutor' && (
+              <AiTutorView
+                courses={workspace.courses}
+                assignments={workspace.assignments}
+                selectedAssignmentId={tutorAssignmentId}
+                onSelectAssignmentId={setTutorAssignmentId}
+                connected
+              />
+            )}
           </main>
         </div>
       )}
@@ -755,6 +778,12 @@ export default function App() {
           setShowSwitchModal(true);
         }}
         focusSubmitSection={focusSubmitSection}
+        onAskTutor={(item) => {
+          setTutorAssignmentId(item.id);
+          setSelectedAssignment(null);
+          setFocusSubmitSection(false);
+          setActiveView('tutor');
+        }}
       />
     </div>
   );
