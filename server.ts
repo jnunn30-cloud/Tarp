@@ -1,0 +1,413 @@
+import 'dotenv/config';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  createMemorySession,
+  decryptSessionPayload,
+  deleteMemorySession,
+  encryptSessionPayload,
+  getMemorySession,
+  parseCookieHeader,
+  type StoredCanvasCredentials,
+} from './server/sessionCrypto.ts';
+import {
+  fetchCanvasCblSheets,
+  fetchCanvasIcsData,
+  fetchCanvasTokenData,
+  submitCanvasAssignment,
+  uploadCanvasAssignmentFile,
+} from './server/canvasService.ts';
+import { validateCanvasBaseUrl, validateCanvasIcsUrl } from './server/urlGuard.ts';
+import type { CanvasStatusResponse } from './src/shared/types.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const SESSION_COOKIE_NAME = 'cs_canvas_session';
+const PORT = Number(process.env.PORT || 3000);
+
+const app = express();
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '64kb' }));
+
+function isHttpsRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const proto = req.headers['x-forwarded-proto'];
+  if (typeof proto === 'string') {
+    return proto.split(',')[0].trim().toLowerCase() === 'https';
+  }
+  return false;
+}
+
+function setSessionCookie(req: Request, res: Response, encryptedPayload: string): void {
+  const maxAge = 60 * 60 * 24 * 14;
+  if (isHttpsRequest(req)) {
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(encryptedPayload)}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+  } else {
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(encryptedPayload)}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax`
+    );
+  }
+}
+
+function clearSessionCookie(req: Request, res: Response): void {
+  if (isHttpsRequest(req)) {
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+  } else {
+    res.setHeader(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`
+    );
+  }
+}
+
+function verifyRequestOrigin(req: Request, res: Response, next: NextFunction): void {
+  const customHeader = req.headers['x-requested-with'];
+  if (customHeader === 'XMLHttpRequest') {
+    next();
+    return;
+  }
+
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] as string | undefined) || req.headers.host;
+  if (origin && host) {
+    try {
+      const parsedOrigin = new URL(origin);
+      if (parsedOrigin.host === host) {
+        next();
+        return;
+      }
+    } catch {
+      // fall through to 403
+    }
+  }
+  res.status(403).json({ error: 'Invalid request origin.' });
+}
+
+async function resolveEnvCredentials(): Promise<StoredCanvasCredentials | null> {
+  const envIcs = process.env.CANVAS_ICS_URL?.trim();
+  const envBase = process.env.CANVAS_BASE_URL?.trim();
+  const envToken = process.env.CANVAS_ACCESS_TOKEN?.trim();
+
+  if (envBase && envToken) {
+    const baseUrl = await validateCanvasBaseUrl(envBase);
+    return {
+      mode: 'token',
+      baseUrl,
+      accessToken: envToken,
+      institutionHost: new URL(baseUrl).hostname,
+    };
+  }
+  if (envIcs) {
+    const icsUrl = await validateCanvasIcsUrl(envIcs);
+    return {
+      mode: 'ics',
+      icsUrl,
+      institutionHost: new URL(icsUrl).hostname,
+    };
+  }
+  return null;
+}
+
+async function resolveRequestCredentials(req: Request): Promise<StoredCanvasCredentials | null> {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice('Bearer '.length).trim();
+    const memCreds = getMemorySession(token);
+    if (memCreds) return memCreds;
+  }
+
+  const cookies = parseCookieHeader(req.headers.cookie);
+  const rawCookie = cookies[SESSION_COOKIE_NAME];
+  if (rawCookie) {
+    const decrypted = decryptSessionPayload(rawCookie);
+    if (decrypted) return decrypted;
+  }
+
+  return resolveEnvCredentials();
+}
+
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({ ok: true });
+});
+
+app.get('/api/canvas/status', async (req: Request, res: Response) => {
+  try {
+    const creds = await resolveRequestCredentials(req);
+    const hasEnvConfig = Boolean(
+      (process.env.CANVAS_BASE_URL && process.env.CANVAS_ACCESS_TOKEN) || process.env.CANVAS_ICS_URL
+    );
+
+    if (!creds) {
+      const body: CanvasStatusResponse = { connected: false, hasEnvConfig };
+      res.json(body);
+      return;
+    }
+
+    const body: CanvasStatusResponse = {
+      connected: true,
+      mode: creds.mode,
+      institutionHost: creds.institutionHost,
+      hasEnvConfig,
+    };
+    res.json(body);
+  } catch {
+    res.json({ connected: false, hasEnvConfig: false } satisfies CanvasStatusResponse);
+  }
+});
+
+app.post('/api/canvas/connect', verifyRequestOrigin, async (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as {
+      mode?: string;
+      baseUrl?: string;
+      accessToken?: string;
+      icsUrl?: string;
+    };
+
+    const mode = body.mode === 'token' || body.mode === 'ics' ? body.mode : null;
+    if (!mode) {
+      res.status(400).json({ error: 'Choose either Canvas Calendar Feed (.ics) or Access Token.' });
+      return;
+    }
+
+    let creds: StoredCanvasCredentials;
+    if (mode === 'token') {
+      const normalizedBase = await validateCanvasBaseUrl(String(body.baseUrl ?? ''));
+      const accessToken = String(body.accessToken ?? '').trim();
+      if (!accessToken || accessToken.length < 10) {
+        res.status(400).json({ error: 'Paste a valid Canvas Personal Access Token.' });
+        return;
+      }
+      creds = {
+        mode: 'token',
+        baseUrl: normalizedBase,
+        accessToken,
+        institutionHost: new URL(normalizedBase).hostname,
+      };
+    } else {
+      const normalizedIcs = await validateCanvasIcsUrl(String(body.icsUrl ?? ''));
+      creds = {
+        mode: 'ics',
+        icsUrl: normalizedIcs,
+        institutionHost: new URL(normalizedIcs).hostname,
+      };
+    }
+
+    const workspaceData =
+      creds.mode === 'token'
+        ? await fetchCanvasTokenData(creds.baseUrl!, creds.accessToken!)
+        : await fetchCanvasIcsData(creds.icsUrl!);
+
+    const encrypted = encryptSessionPayload(creds);
+    setSessionCookie(req, res, encrypted);
+    const sessionToken = createMemorySession(creds);
+
+    res.json({
+      sessionToken,
+      data: workspaceData,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to connect to Canvas.';
+    res.status(400).json({ error: message });
+  }
+});
+
+app.get('/api/canvas/sync', async (req: Request, res: Response) => {
+  try {
+    const creds = await resolveRequestCredentials(req);
+    if (!creds) {
+      res.status(401).json({ error: 'Canvas account is not connected.' });
+      return;
+    }
+
+    const workspaceData =
+      creds.mode === 'token'
+        ? await fetchCanvasTokenData(creds.baseUrl!, creds.accessToken!)
+        : await fetchCanvasIcsData(creds.icsUrl!);
+
+    res.json({ data: workspaceData });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to sync with Canvas.';
+    res.status(502).json({ error: message });
+  }
+});
+
+app.get('/api/canvas/cbl', async (req: Request, res: Response) => {
+  try {
+    const creds = await resolveRequestCredentials(req);
+    if (!creds) {
+      res.status(401).json({ error: 'Canvas account is not connected.' });
+      return;
+    }
+    if (creds.mode !== 'token' || !creds.baseUrl || !creds.accessToken) {
+      res.json({
+        data: {
+          mode: creds.mode,
+          syncedAt: new Date().toISOString(),
+          courses: [],
+        },
+      });
+      return;
+    }
+
+    const cblData = await fetchCanvasCblSheets(creds.baseUrl, creds.accessToken);
+    res.json({ data: cblData });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to load CBL grading sheets.';
+    res.status(502).json({ error: message });
+  }
+});
+
+app.post('/api/canvas/disconnect', verifyRequestOrigin, (req: Request, res: Response) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    deleteMemorySession(authHeader.slice('Bearer '.length).trim());
+  }
+  clearSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
+app.post(
+  '/api/canvas/upload-file',
+  verifyRequestOrigin,
+  express.raw({ type: 'application/octet-stream', limit: '20mb' }),
+  async (req: Request, res: Response) => {
+    try {
+      const creds = await resolveRequestCredentials(req);
+      if (!creds || creds.mode !== 'token' || !creds.baseUrl || !creds.accessToken) {
+        res.status(401).json({
+          error: 'Submitting assignments requires a Canvas Access Token connection.',
+        });
+        return;
+      }
+
+      const courseId = String(req.query.courseId ?? '').trim();
+      const assignmentId = String(req.query.assignmentId ?? '').trim();
+      const rawName = String(req.headers['x-file-name'] ?? 'upload.bin');
+      let decodedName = 'upload.bin';
+      try {
+        decodedName = decodeURIComponent(rawName);
+      } catch {
+        decodedName = rawName;
+      }
+      const safeName = path.basename(decodedName).slice(0, 200) || 'upload.bin';
+      const mimeType = String(req.headers['x-file-type'] ?? 'application/octet-stream').slice(0, 120);
+      const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+
+      if (bytes.byteLength === 0) {
+        res.status(400).json({ error: 'Selected file is empty.' });
+        return;
+      }
+
+      const uploaded = await uploadCanvasAssignmentFile({
+        baseUrl: creds.baseUrl,
+        accessToken: creds.accessToken,
+        courseId,
+        assignmentId,
+        fileName: safeName,
+        mimeType,
+        bytes,
+      });
+
+      res.json(uploaded);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'File upload failed.';
+      res.status(400).json({ error: message });
+    }
+  }
+);
+
+app.post('/api/canvas/submit', verifyRequestOrigin, async (req: Request, res: Response) => {
+  try {
+    const creds = await resolveRequestCredentials(req);
+    if (!creds || creds.mode !== 'token' || !creds.baseUrl || !creds.accessToken) {
+      res.status(401).json({
+        error: 'Submitting assignments requires a Canvas Access Token connection.',
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      courseId?: unknown;
+      assignmentId?: unknown;
+      submissionType?: unknown;
+      discussionTopicId?: unknown;
+      bodyText?: unknown;
+      url?: unknown;
+      fileIds?: unknown;
+      commentText?: unknown;
+    };
+
+    const courseId = String(body.courseId ?? '').trim();
+    const assignmentId = String(body.assignmentId ?? '').trim();
+    const subType = body.submissionType;
+
+    if (
+      subType !== 'online_upload' &&
+      subType !== 'online_text_entry' &&
+      subType !== 'online_url' &&
+      subType !== 'discussion_topic'
+    ) {
+      res.status(400).json({ error: 'Unsupported submission type.' });
+      return;
+    }
+
+    const fileIds = Array.isArray(body.fileIds)
+      ? body.fileIds.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0)
+      : undefined;
+
+    const result = await submitCanvasAssignment({
+      baseUrl: creds.baseUrl,
+      accessToken: creds.accessToken,
+      courseId,
+      assignmentId,
+      submissionType: subType,
+      discussionTopicId:
+        typeof body.discussionTopicId === 'string' ? body.discussionTopicId.trim() : undefined,
+      bodyText: typeof body.bodyText === 'string' ? body.bodyText : undefined,
+      url: typeof body.url === 'string' ? body.url : undefined,
+      fileIds,
+      commentText: typeof body.commentText === 'string' ? body.commentText : undefined,
+    });
+
+    res.json({ result });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to turn in assignment.';
+    res.status(400).json({ error: message });
+  }
+});
+
+async function startServer() {
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('/{*splat}', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Tarp server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

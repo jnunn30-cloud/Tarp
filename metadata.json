@@ -1,0 +1,6 @@
+{
+  "name": "CourseStream",
+  "description": "Connect your Canvas LMS account to view upcoming assignments, classes, and weekly deadlines in a clean Classroom-style stream.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
