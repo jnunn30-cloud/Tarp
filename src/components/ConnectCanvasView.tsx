@@ -240,7 +240,7 @@ export function ConnectCanvasView({
         {/* Left Editorial / Feature Column */}
         <div className="lg:col-span-6 space-y-6 pt-2">
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-            All your upcoming Canvas deadlines, organized like Google Classroom.
+            All your upcoming Canvas deadlines in a cleaner, more user-friendly UI.
           </h1>
           <p className="text-base text-slate-600 leading-relaxed max-w-xl">
             Stop digging through separate Canvas course tabs to figure out what is due tonight. Link your Canvas feed or token once to get a unified To-do stream, class cards with upcoming previews, and a clean weekly calendar.
@@ -254,7 +254,7 @@ export function ConnectCanvasView({
                   Assigned, Missing, and Done buckets
                 </h3>
                 <p className="text-sm text-slate-600 mt-0.5">
-                  Work is automatically grouped into Due today, This week, Next week, and Later—mirroring Classroom&apos;s To-do layout.
+                  Work is automatically grouped into Due today, This week, Next week, and Later in a clean, user-friendly To-do layout.
                 </p>
               </div>
             </div>
