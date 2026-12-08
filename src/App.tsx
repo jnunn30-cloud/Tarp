@@ -57,7 +57,9 @@ export default function App() {
 
   const [isConnecting, setIsConnecting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
+  const [logoutNotice, setLogoutNotice] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [showSwitchModal, setShowSwitchModal] = useState(false);
 
@@ -87,6 +89,7 @@ export default function App() {
       if (!silent) {
         setIsConnecting(true);
         setConnectError(null);
+        setLogoutNotice(null);
       }
       try {
         const res = await fetch('/api/canvas/connect', {
@@ -127,6 +130,7 @@ export default function App() {
         }
         setWorkspace(json.data);
         setCblData(null);
+        setLogoutNotice(null);
         if (!silent) {
           setSelectedCourseId(null);
           setShowSwitchModal(false);
@@ -242,7 +246,9 @@ export default function App() {
     await performConnect(payload, { silent: false });
   }
 
-  async function handleDisconnect() {
+  async function handleLogout() {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
     try {
       await fetch('/api/canvas/disconnect', {
         method: 'POST',
@@ -250,15 +256,24 @@ export default function App() {
         credentials: 'include',
       });
     } catch {
-      // Ignore network issues on local unlink
+      // Ignore network issues on local logout
+    } finally {
+      await clearEncryptedCredentials();
+      sessionTokenRef.current = null;
+      setWorkspace(null);
+      setCblData(null);
+      setCblError(null);
+      setSelectedCourseId(null);
+      setSelectedAssignment(null);
+      setFocusSubmitSection(false);
+      setShowSwitchModal(false);
+      setActiveView('upcoming');
+      setStatusTab('assigned');
+      setSyncError(null);
+      setConnectError(null);
+      setLogoutNotice('You have been logged out and your saved Canvas credentials on this device were cleared.');
+      setIsLoggingOut(false);
     }
-    await clearEncryptedCredentials();
-    sessionTokenRef.current = null;
-    setWorkspace(null);
-    setCblData(null);
-    setSelectedCourseId(null);
-    setSelectedAssignment(null);
-    setSyncError(null);
   }
 
   function handleToggleLocalDone(assignmentId: string) {
@@ -378,10 +393,15 @@ export default function App() {
           if (workspace) {
             void syncFromCanvas();
           } else {
-            document.getElementById('canvas-ics-input')?.focus();
+            const target =
+              document.getElementById('canvas-ics-input') ??
+              document.getElementById('canvas-domain-input');
+            target?.focus();
           }
         }}
+        onLogout={() => void handleLogout()}
         isSyncing={isSyncing}
+        isLoggingOut={isLoggingOut}
         missingCount={globalMissingCount}
       />
 
@@ -408,6 +428,7 @@ export default function App() {
           onConnect={handleConnect}
           isConnecting={isConnecting}
           errorMessage={connectError}
+          noticeMessage={logoutNotice}
         />
       ) : (
         <div className="flex-1 flex max-w-[1440px] w-full mx-auto">
@@ -428,7 +449,8 @@ export default function App() {
               setConnectError(null);
               setShowSwitchModal(true);
             }}
-            onDisconnect={() => void handleDisconnect()}
+            onDisconnect={() => void handleLogout()}
+            isLoggingOut={isLoggingOut}
           />
 
           <main className="flex-1 min-w-0">
@@ -468,10 +490,11 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleDisconnect()}
-                  className="font-medium text-slate-500 hover:text-red-700"
+                  onClick={() => void handleLogout()}
+                  disabled={isLoggingOut}
+                  className="font-medium text-slate-500 hover:text-red-700 disabled:opacity-60"
                 >
-                  Unlink
+                  {isLoggingOut ? 'Logging out...' : 'Log out'}
                 </button>
               </div>
             </div>

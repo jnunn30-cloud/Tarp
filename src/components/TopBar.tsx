@@ -1,4 +1,4 @@
-import { RefreshCw, Link2 } from 'lucide-react';
+import { RefreshCw, Link2, LogOut } from 'lucide-react';
 
 export type WorkspaceView = 'upcoming' | 'classes' | 'calendar' | 'summary' | 'cbl' | 'missing';
 
@@ -7,7 +7,9 @@ interface TopBarProps {
   activeView: WorkspaceView;
   onSelectView: (view: WorkspaceView) => void;
   onPrimaryAction: () => void;
+  onLogout: () => void;
   isSyncing: boolean;
+  isLoggingOut?: boolean;
   missingCount: number;
 }
 
@@ -24,12 +26,14 @@ export function TopBar({
   activeView,
   onSelectView,
   onPrimaryAction,
+  onLogout,
   isSyncing,
+  isLoggingOut = false,
   missingCount,
 }: TopBarProps) {
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
         {/* Zone 1: Brand wordmark (single text element) */}
         <button
           type="button"
@@ -39,7 +43,7 @@ export function TopBar({
           Tarp
         </button>
 
-        {/* Zone 2: 4 single-line navigation links */}
+        {/* Zone 2: Navigation links */}
         <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-6 h-full">
           {NAV_ITEMS.map((item) => {
             const isActive =
@@ -73,13 +77,13 @@ export function TopBar({
           })}
         </nav>
 
-        {/* Zone 3: 1 primary action */}
-        <div className="flex items-center shrink-0">
+        {/* Zone 3: Primary action + Log out */}
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onPrimaryAction}
-            disabled={isSyncing}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+            disabled={isSyncing || isLoggingOut}
+            className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           >
             {connected ? (
               <>
@@ -93,6 +97,19 @@ export function TopBar({
               </>
             )}
           </button>
+
+          {connected && (
+            <button
+              type="button"
+              onClick={onLogout}
+              disabled={isLoggingOut}
+              title="Log out of Canvas and clear saved session"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:text-red-700 hover:border-red-200 hover:bg-red-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>{isLoggingOut ? 'Logging out...' : 'Log out'}</span>
+            </button>
+          )}
         </div>
       </div>
 

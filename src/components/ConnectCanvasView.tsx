@@ -13,6 +13,7 @@ interface ConnectCanvasViewProps {
   }) => Promise<void>;
   isConnecting: boolean;
   errorMessage: string | null;
+  noticeMessage?: string | null;
   isModal?: boolean;
   onCancel?: () => void;
 }
@@ -21,6 +22,7 @@ export function ConnectCanvasView({
   onConnect,
   isConnecting,
   errorMessage,
+  noticeMessage = null,
   isModal = false,
   onCancel,
 }: ConnectCanvasViewProps) {
@@ -43,6 +45,16 @@ export function ConnectCanvasView({
 
   const formCard = (
     <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
+      {noticeMessage && !isModal && (
+        <div
+          role="status"
+          className="mb-5 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800 flex items-center gap-2"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+          <span>{noticeMessage}</span>
+        </div>
+      )}
+
       <div className="flex items-center justify-between gap-4 mb-5">
         <div>
           <h2 className="font-display text-xl font-bold text-slate-900">

@@ -11,6 +11,7 @@ interface CourseSidebarProps {
   mode: CanvasConnectionMode;
   onSwitchAccount: () => void;
   onDisconnect: () => void;
+  isLoggingOut?: boolean;
 }
 
 export function CourseSidebar({
@@ -23,6 +24,7 @@ export function CourseSidebar({
   mode,
   onSwitchAccount,
   onDisconnect,
+  isLoggingOut = false,
 }: CourseSidebarProps) {
   return (
     <aside
@@ -101,7 +103,8 @@ export function CourseSidebar({
           <button
             type="button"
             onClick={onSwitchAccount}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 transition-colors whitespace-nowrap"
+            disabled={isLoggingOut}
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-60 transition-colors whitespace-nowrap"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Switch</span>
@@ -109,11 +112,12 @@ export function CourseSidebar({
           <button
             type="button"
             onClick={onDisconnect}
-            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-red-700 hover:bg-red-50 transition-colors whitespace-nowrap"
-            title="Disconnect Canvas account"
+            disabled={isLoggingOut}
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-red-700 hover:bg-red-50 disabled:opacity-60 transition-colors whitespace-nowrap"
+            title="Log out of Canvas account"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Unlink</span>
+            <span>{isLoggingOut ? 'Logging out...' : 'Log out'}</span>
           </button>
         </div>
       </div>
