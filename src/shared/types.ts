@@ -120,3 +120,37 @@ export interface CblSheetsResponse {
   syncedAt: string;
   courses: CourseCblSheet[];
 }
+
+export type GraderDocumentKind = 'slides' | 'document' | 'pdf' | 'text';
+
+export interface ExtractedWorkSummary {
+  fileName: string;
+  kind: GraderDocumentKind;
+  unitCount: number;
+  unitLabel: 'slides' | 'pages' | 'sections';
+  wordCount: number;
+  extractedText: string;
+  truncated: boolean;
+}
+
+export type GraderCriterionStatus = 'met' | 'partial' | 'missing';
+
+export interface GraderCriterionResult {
+  criterion: string;
+  status: GraderCriterionStatus;
+  pointsEarned: number;
+  pointsPossible: number;
+  evidence: string;
+  suggestion: string;
+}
+
+export interface GraderEvaluationReport {
+  estimatedScore: number;
+  pointsPossible: number;
+  percentage: number;
+  proficiencyLabel: string;
+  overallSummary: string;
+  criteria: GraderCriterionResult[];
+  strengths: string[];
+  priorityFixes: string[];
+}

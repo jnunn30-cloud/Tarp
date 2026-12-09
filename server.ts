@@ -20,13 +20,9 @@ import {
 } from './server/canvasService.ts';
 import { validateCanvasBaseUrl, validateCanvasIcsUrl } from './server/urlGuard.ts';
 import {
-  getTutorCloudStatus,
-  streamTutorReply,
-  type TutorAssignmentContext,
-  type TutorChatInput,
-  type TutorHelpMode,
-  type TutorHistoryTurn,
-} from './server/tutorService.ts';
+  extractWorkFromFileBuffer,
+  extractWorkFromGoogleUrl,
+} from './server/documentExtractor.ts';
 import type { CanvasStatusResponse } from './src/shared/types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -414,151 +410,51 @@ app.post('/api/canvas/submit', verifyRequestOrigin, async (req: Request, res: Re
   }
 });
 
-const VALID_TUTOR_MODES = new Set<TutorHelpMode>(['guide', 'explain', 'quiz', 'review']);
-
-function parseTutorChatInput(
-  req: Request,
-  res: Response
-): TutorChatInput | null {
-  const body = (req.body ?? {}) as {
-    mode?: unknown;
-    message?: unknown;
-    history?: unknown;
-    context?: unknown;
-  };
-
-  const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
-  if (!rawMessage) {
-    res.status(400).json({ error: 'Enter a question or prompt for the AI Tutor.' });
-    return null;
-  }
-  if (rawMessage.length > 4000) {
-    res.status(400).json({ error: 'Message is too long (maximum 4,000 characters).' });
-    return null;
-  }
-
-  const mode: TutorHelpMode =
-    typeof body.mode === 'string' && VALID_TUTOR_MODES.has(body.mode as TutorHelpMode)
-      ? (body.mode as TutorHelpMode)
-      : 'guide';
-
-  const history: TutorHistoryTurn[] = [];
-  if (Array.isArray(body.history)) {
-    for (const entry of body.history.slice(-16)) {
-      if (!entry || typeof entry !== 'object') continue;
-      const turn = entry as { role?: unknown; text?: unknown };
-      if ((turn.role === 'user' || turn.role === 'model') && typeof turn.text === 'string') {
-        const text = turn.text.trim();
-        if (text) {
-          history.push({ role: turn.role, text: text.slice(0, 4000) });
-        }
+app.post(
+  '/api/grader/extract-file',
+  verifyRequestOrigin,
+  express.raw({ type: 'application/octet-stream', limit: '15mb' }),
+  async (req: Request, res: Response) => {
+    try {
+      const rawName = String(req.headers['x-file-name'] ?? 'submission.txt');
+      let decodedName = 'submission.txt';
+      try {
+        decodedName = decodeURIComponent(rawName);
+      } catch {
+        decodedName = rawName;
       }
+      const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (bytes.byteLength === 0) {
+        res.status(400).json({ error: 'Uploaded file is empty.' });
+        return;
+      }
+
+      const extracted = await extractWorkFromFileBuffer(bytes, decodedName);
+      res.json({ extracted });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Could not read text from the uploaded file.';
+      res.status(400).json({ error: message });
     }
   }
+);
 
-  let context: TutorAssignmentContext | undefined;
-  if (body.context && typeof body.context === 'object') {
-    const ctx = body.context as Record<string, unknown>;
-    const courseName = typeof ctx.courseName === 'string' ? ctx.courseName.trim() : '';
-    const assignmentTitle =
-      typeof ctx.assignmentTitle === 'string' ? ctx.assignmentTitle.trim() : '';
-    const dueAt = typeof ctx.dueAt === 'string' ? ctx.dueAt.trim() : null;
-    const pointsPossible =
-      typeof ctx.pointsPossible === 'number' && Number.isFinite(ctx.pointsPossible)
-        ? ctx.pointsPossible
-        : null;
-    const instructions = typeof ctx.instructions === 'string' ? ctx.instructions.trim() : '';
-
-    if (courseName || assignmentTitle || instructions) {
-      context = {
-        courseName: courseName || undefined,
-        assignmentTitle: assignmentTitle || undefined,
-        dueAt,
-        pointsPossible,
-        instructions: instructions || undefined,
-      };
-    }
-  }
-
-  return {
-    mode,
-    message: rawMessage,
-    history,
-    context,
-  };
-}
-
-async function pipeTutorStreamToSse(
-  req: Request,
-  res: Response,
-  iterator: AsyncGenerator<string, void, unknown>
-): Promise<void> {
-  let clientClosed = false;
-  req.on('close', () => {
-    clientClosed = true;
-  });
-
+app.post('/api/grader/extract-url', verifyRequestOrigin, async (req: Request, res: Response) => {
   try {
-    const firstStep = await iterator.next();
-    if (clientClosed) {
-      await iterator.return?.();
+    const body = (req.body ?? {}) as { url?: unknown };
+    const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
+    if (!rawUrl) {
+      res.status(400).json({ error: 'Paste a Google Docs or Google Slides URL first.' });
       return;
     }
 
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-store, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders?.();
-
-    if (!firstStep.done && firstStep.value) {
-      res.write(`data: ${JSON.stringify({ delta: firstStep.value })}\n\n`);
-    }
-
-    if (!firstStep.done) {
-      while (!clientClosed) {
-        const step = await iterator.next();
-        if (step.done) break;
-        if (step.value) {
-          res.write(`data: ${JSON.stringify({ delta: step.value })}\n\n`);
-        }
-      }
-    }
-
-    if (!clientClosed) {
-      res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-      res.end();
-    } else {
-      await iterator.return?.();
-    }
+    const extracted = await extractWorkFromGoogleUrl(rawUrl);
+    res.json({ extracted });
   } catch (err) {
-    const anyErr = err as { statusCode?: number; message?: string };
-    const hasCuratedStatus =
-      typeof anyErr?.statusCode === 'number' &&
-      anyErr.statusCode >= 400 &&
-      anyErr.statusCode < 600;
-    const statusCode = hasCuratedStatus ? anyErr.statusCode! : 502;
     const message =
-      hasCuratedStatus && anyErr?.message
-        ? anyErr.message
-        : 'Unable to get a response from AI Tutor.';
-
-    if (!res.headersSent) {
-      res.status(statusCode).json({ error: message });
-    } else if (!clientClosed) {
-      res.write(`data: ${JSON.stringify({ error: message })}\n\n`);
-      res.end();
-    }
+      err instanceof Error ? err.message : 'Could not load content from that Google link.';
+    res.status(400).json({ error: message });
   }
-}
-
-app.get('/api/tutor/status', (_req: Request, res: Response) => {
-  res.json(getTutorCloudStatus());
-});
-
-app.post('/api/tutor/chat', verifyRequestOrigin, async (req: Request, res: Response) => {
-  const input = parseTutorChatInput(req, res);
-  if (!input) return;
-  await pipeTutorStreamToSse(req, res, streamTutorReply(input));
 });
 
 async function startServer() {

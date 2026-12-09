@@ -17,6 +17,8 @@ import {
   Lock,
   MessageSquare,
   Sparkles,
+  FileCheck2,
+  Mail,
 } from 'lucide-react';
 import type {
   CanvasAssignment,
@@ -24,6 +26,7 @@ import type {
   SubmitAssignmentResult,
 } from '../shared/types.ts';
 import { formatDueLabel, formatSubmissionType } from '../utils/dateBuckets.ts';
+import type { TeacherContact } from '../utils/teacherContacts.ts';
 
 type DirectSubmissionType =
   | 'online_upload'
@@ -42,6 +45,9 @@ interface AssignmentDrawerProps {
   onSwitchAccount: () => void;
   focusSubmitSection?: boolean;
   onAskTutor?: (assignment: CanvasAssignment) => void;
+  onGradeWork?: (assignment: CanvasAssignment) => void;
+  teacherContact?: TeacherContact;
+  onRequestExtension?: (assignment: CanvasAssignment) => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -61,6 +67,9 @@ export function AssignmentDrawer({
   onSwitchAccount,
   focusSubmitSection = false,
   onAskTutor,
+  onGradeWork,
+  teacherContact,
+  onRequestExtension,
 }: AssignmentDrawerProps) {
   const supportedTypes = useMemo<DirectSubmissionType[]>(() => {
     if (!assignment) return [];
@@ -395,6 +404,32 @@ export function AssignmentDrawer({
             </button>
           </div>
 
+          {onRequestExtension && (
+            <div className="px-4 py-3 rounded-xl bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Mail className="w-4 h-4 text-[var(--tarp-accent-text)] shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[var(--tarp-text)]">
+                    Need an extension?
+                  </p>
+                  <p className="text-xs text-[var(--tarp-text-muted)] truncate">
+                    {teacherContact?.email
+                      ? `To: ${teacherContact.email}`
+                      : 'Add teacher email in composer'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onRequestExtension(assignment)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--tarp-surface)] border border-[var(--tarp-border-strong)] text-[var(--tarp-text)] hover:bg-[var(--tarp-surface-strong)] transition-colors shrink-0 whitespace-nowrap"
+              >
+                <Mail className="w-3.5 h-3.5 text-[var(--tarp-accent-text)]" />
+                <span>Request extension</span>
+              </button>
+            </div>
+          )}
+
           {/* Your Work / Turn In Section */}
           <section
             ref={yourWorkRef}
@@ -696,7 +731,18 @@ export function AssignmentDrawer({
             Close
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onGradeWork && (
+              <button
+                type="button"
+                onClick={() => onGradeWork(assignment)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold bg-[var(--tarp-surface)] border border-[var(--tarp-border-strong)] text-[var(--tarp-text)] hover:bg-[var(--tarp-surface-strong)] transition-colors"
+              >
+                <FileCheck2 className="w-4 h-4 text-[var(--tarp-accent-text)]" />
+                <span>Grade draft</span>
+              </button>
+            )}
+
             {onAskTutor && (
               <button
                 type="button"
@@ -704,7 +750,7 @@ export function AssignmentDrawer({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold bg-[var(--tarp-accent-soft)] border border-[var(--tarp-accent-border)] text-[var(--tarp-accent-text)] hover:opacity-90 transition-opacity"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>Ask Tutor</span>
+                <span>Ask Robert</span>
               </button>
             )}
 

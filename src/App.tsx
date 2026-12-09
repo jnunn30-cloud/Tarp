@@ -18,8 +18,10 @@ import { ClassSummaryView } from './components/ClassSummaryView.tsx';
 import { CommandCenterView } from './components/CommandCenterView.tsx';
 import { PersonalizationView } from './components/PersonalizationView.tsx';
 import { AiTutorView } from './components/AiTutorView.tsx';
+import { WorkGraderView } from './components/WorkGraderView.tsx';
 import { SettingsView } from './components/SettingsView.tsx';
 import { AssignmentDrawer } from './components/AssignmentDrawer.tsx';
+import { ExtensionEmailModal } from './components/ExtensionEmailModal.tsx';
 import {
   clearEncryptedCredentials,
   loadEncryptedCredentials,
@@ -42,6 +44,17 @@ import {
   processAndSaveBackgroundImage,
   type StoredBackgroundImage,
 } from './utils/backgroundVault.ts';
+import {
+  loadTeacherContacts,
+  saveTeacherContacts,
+  type TeacherContact,
+} from './utils/teacherContacts.ts';
+import {
+  initGmailAuth,
+  signInWithGoogleForGmail,
+  signOutGmail,
+  type GmailAuthState,
+} from './utils/gmailClient.ts';
 
 const LOCAL_DONE_STORAGE_KEY = 'coursestream_local_done_ids_v1';
 
@@ -78,6 +91,7 @@ export default function App() {
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [selectedAssignment, setSelectedAssignment] = useState<CanvasAssignment | null>(null);
   const [tutorAssignmentId, setTutorAssignmentId] = useState<string | null>(null);
+  const [graderAssignmentId, setGraderAssignmentId] = useState<string | null>(null);
   const [focusSubmitSection, setFocusSubmitSection] = useState(false);
   const [localDoneIds, setLocalDoneIds] = useState<Set<string>>(() => loadLocalDoneIds());
 
@@ -92,6 +106,18 @@ export default function App() {
   const [cblData, setCblData] = useState<CblSheetsResponse | null>(null);
   const [isCblLoading, setIsCblLoading] = useState(false);
   const [cblError, setCblError] = useState<string | null>(null);
+
+  const [teacherContacts, setTeacherContacts] = useState<Record<string, TeacherContact>>(() =>
+    loadTeacherContacts()
+  );
+  const [gmailAuth, setGmailAuth] = useState<GmailAuthState>({
+    signedIn: false,
+    email: null,
+    displayName: null,
+  });
+  const [isSigningInGmail, setIsSigningInGmail] = useState(false);
+  const [gmailAuthError, setGmailAuthError] = useState<string | null>(null);
+  const [extensionAssignment, setExtensionAssignment] = useState<CanvasAssignment | null>(null);
 
   // Kept in React memory only (never localStorage) as bearer fallback for cookie-restricted iframes
   const sessionTokenRef = useRef<string | null>(null);
@@ -296,6 +322,7 @@ export default function App() {
       setSelectedCourseId(null);
       setSelectedAssignment(null);
       setTutorAssignmentId(null);
+      setGraderAssignmentId(null);
       setFocusSubmitSection(false);
       setShowSwitchModal(false);
       setActiveView('command');
@@ -320,9 +347,53 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const unsubscribe = initGmailAuth((nextState) => {
+      setGmailAuth(nextState);
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
     applyThemeToDocument(personalization, Boolean(customBgImage));
     savePersonalization(personalization);
   }, [personalization, customBgImage]);
+
+  function handleSaveTeacherContact(courseId: string, contact: TeacherContact) {
+    setTeacherContacts((prev) => {
+      const next = { ...prev };
+      if (!contact.email.trim() && !contact.teacherName.trim()) {
+        delete next[courseId];
+      } else {
+        next[courseId] = {
+          teacherName: contact.teacherName.trim(),
+          email: contact.email.trim(),
+        };
+      }
+      saveTeacherContacts(next);
+      return next;
+    });
+  }
+
+  async function handleSignInGmail() {
+    setIsSigningInGmail(true);
+    setGmailAuthError(null);
+    try {
+      const state = await signInWithGoogleForGmail();
+      setGmailAuth(state);
+    } catch (err) {
+      setGmailAuthError(
+        err instanceof Error ? err.message : 'Google Sign-In was cancelled or failed.'
+      );
+    } finally {
+      setIsSigningInGmail(false);
+    }
+  }
+
+  async function handleSignOutGmail() {
+    setGmailAuthError(null);
+    await signOutGmail();
+    setGmailAuth({ signedIn: false, email: null, displayName: null });
+  }
 
   function handleUpdatePersonalization(patch: Partial<PersonalizationSettings>) {
     setPersonalization((prev) => ({ ...prev, ...patch }));
@@ -518,7 +589,12 @@ export default function App() {
           if (workspace) {
             void syncFromCanvas();
           } else {
-            if (activeView === 'personalize' || activeView === 'tutor' || activeView === 'settings') {
+            if (
+              activeView === 'personalize' ||
+              activeView === 'tutor' ||
+              activeView === 'grader' ||
+              activeView === 'settings'
+            ) {
               setActiveView('command');
             }
             requestAnimationFrame(() => {
@@ -573,9 +649,19 @@ export default function App() {
               selectedAssignmentId={null}
               onSelectAssignmentId={() => {}}
               connected={false}
-              defaultEngine={personalization.tutorEngine}
               defaultModelSize={personalization.tutorModelSize}
               defaultMode={personalization.tutorHelpMode}
+            />
+          </main>
+        ) : activeView === 'grader' ? (
+          <main className="relative z-10 flex-1 min-w-0">
+            <WorkGraderView
+              assignments={[]}
+              selectedAssignmentId={null}
+              onSelectAssignmentId={() => {}}
+              connected={false}
+              defaultModelSize={personalization.tutorModelSize}
+              onAskTutor={() => setActiveView('tutor')}
             />
           </main>
         ) : activeView === 'settings' ? (
@@ -598,6 +684,13 @@ export default function App() {
               onClearLocalDone={handleClearLocalDone}
               onClearSavedDeviceVault={clearEncryptedCredentials}
               onOpenPersonalize={() => setActiveView('personalize')}
+              gmailAuth={gmailAuth}
+              isSigningInGmail={isSigningInGmail}
+              gmailAuthError={gmailAuthError}
+              onSignInGmail={handleSignInGmail}
+              onSignOutGmail={handleSignOutGmail}
+              teacherContacts={teacherContacts}
+              onSaveTeacherContact={handleSaveTeacherContact}
             />
           </main>
         ) : (
@@ -763,6 +856,8 @@ export default function App() {
                 courses={workspace.courses}
                 assignments={workspace.assignments}
                 localDoneIds={localDoneIds}
+                teacherContacts={teacherContacts}
+                onSaveTeacherContact={handleSaveTeacherContact}
                 onSelectCourseWork={(courseId) => {
                   setSelectedCourseId(courseId);
                   setStatusTab('assigned');
@@ -839,9 +934,26 @@ export default function App() {
                 selectedAssignmentId={tutorAssignmentId}
                 onSelectAssignmentId={setTutorAssignmentId}
                 connected
-                defaultEngine={personalization.tutorEngine}
                 defaultModelSize={personalization.tutorModelSize}
                 defaultMode={personalization.tutorHelpMode}
+              />
+            )}
+
+            {activeView === 'grader' && (
+              <WorkGraderView
+                assignments={workspace.assignments}
+                selectedAssignmentId={graderAssignmentId}
+                onSelectAssignmentId={setGraderAssignmentId}
+                connected
+                defaultModelSize={personalization.tutorModelSize}
+                onAskTutor={(assignmentId) => {
+                  setTutorAssignmentId(assignmentId);
+                  setActiveView('tutor');
+                }}
+                onOpenAssignment={(item) => {
+                  setFocusSubmitSection(false);
+                  setSelectedAssignment(item);
+                }}
               />
             )}
 
@@ -864,6 +976,13 @@ export default function App() {
                 onClearLocalDone={handleClearLocalDone}
                 onClearSavedDeviceVault={clearEncryptedCredentials}
                 onOpenPersonalize={() => setActiveView('personalize')}
+                gmailAuth={gmailAuth}
+                isSigningInGmail={isSigningInGmail}
+                gmailAuthError={gmailAuthError}
+                onSignInGmail={handleSignInGmail}
+                onSignOutGmail={handleSignOutGmail}
+                teacherContacts={teacherContacts}
+                onSaveTeacherContact={handleSaveTeacherContact}
               />
             )}
           </main>
@@ -917,6 +1036,39 @@ export default function App() {
           setFocusSubmitSection(false);
           setActiveView('tutor');
         }}
+        onGradeWork={(item) => {
+          setGraderAssignmentId(item.id);
+          setSelectedAssignment(null);
+          setFocusSubmitSection(false);
+          setActiveView('grader');
+        }}
+        teacherContact={
+          selectedAssignment ? teacherContacts[selectedAssignment.courseId] : undefined
+        }
+        onRequestExtension={(item) => {
+          setSelectedAssignment(null);
+          setFocusSubmitSection(false);
+          setExtensionAssignment(item);
+        }}
+      />
+
+      <ExtensionEmailModal
+        assignment={extensionAssignment}
+        course={
+          extensionAssignment
+            ? workspace?.courses.find((c) => c.id === extensionAssignment.courseId)
+            : undefined
+        }
+        teacherContact={
+          extensionAssignment ? teacherContacts[extensionAssignment.courseId] : undefined
+        }
+        studentName={workspace?.user.name || personalization.customNickname || ''}
+        gmailAuth={gmailAuth}
+        isSigningInGmail={isSigningInGmail}
+        gmailAuthError={gmailAuthError}
+        onSignInGmail={handleSignInGmail}
+        onSaveTeacherContact={handleSaveTeacherContact}
+        onClose={() => setExtensionAssignment(null)}
       />
     </div>
   );

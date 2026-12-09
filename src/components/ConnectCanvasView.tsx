@@ -1,5 +1,14 @@
 import { useState, type FormEvent } from 'react';
-import { Calendar, Eye, EyeOff, KeyRound, Lock, ArrowRight, CheckCircle2 } from 'lucide-react';
+import {
+  Calendar,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  ArrowRight,
+  CheckCircle2,
+  HelpCircle,
+} from 'lucide-react';
 import type { CanvasConnectionMode } from '../shared/types.ts';
 import { loadLastCanvasDomain } from '../utils/deviceVault.ts';
 
@@ -199,21 +208,38 @@ export function ConnectCanvasView({
 
             <div className="pt-3 border-t border-[var(--tarp-border-subtle)] space-y-2 text-xs text-[var(--tarp-text-muted)]">
               <p className="font-medium text-[var(--tarp-text-secondary)]">
-                How to generate a full-sync token (includes grades &amp; submission status):
+                How to get your Canvas API key (Personal Access Token):
               </p>
-              <ol className="list-decimal list-inside space-y-1">
+              <ol className="list-decimal list-inside space-y-1.5 leading-relaxed">
                 <li>
-                  In Canvas, open <strong>Account</strong> then <strong>Settings</strong>.
+                  Copy your Canvas web domain from your browser bar (e.g.{' '}
+                  <code className="font-mono text-[var(--tarp-text)]">school.instructure.com</code>) into{' '}
+                  <strong>Canvas School Domain</strong>.
+                </li>
+                <li>
+                  In Canvas, click <strong>Account</strong> (top-left profile icon) &rarr;{' '}
+                  <strong>Settings</strong>.
                 </li>
                 <li>
                   Scroll to <strong>Approved Integrations</strong> and click{' '}
                   <strong>+ New Access Token</strong>.
                 </li>
                 <li>
-                  Enter a purpose like <span className="font-medium">Tarp</span> and paste the
-                  generated token.
+                  Enter <span className="font-medium text-[var(--tarp-text)]">Tarp</span> as the purpose, leave expiration blank (or pick end of term), click{' '}
+                  <strong>Generate Token</strong>, and copy it right away (Canvas only shows it once).
                 </li>
               </ol>
+              <p className="text-[11px] pt-1">
+                Don&apos;t see <strong>+ New Access Token</strong>? Your school may restrict API keys—use the{' '}
+                <button
+                  type="button"
+                  onClick={() => setMode('ics')}
+                  className="font-semibold text-[var(--tarp-accent-text)] hover:underline"
+                >
+                  Calendar Feed (.ics)
+                </button>{' '}
+                tab instead.
+              </p>
             </div>
           </div>
         )}
@@ -310,6 +336,67 @@ export function ConnectCanvasView({
               </div>
             </div>
           </div>
+
+          {/* Dedicated Canvas API Key Guide Card */}
+          <section
+            aria-label="How to get a Canvas API key"
+            className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <HelpCircle className="w-4 h-4 text-[var(--tarp-accent-text)] shrink-0" />
+                <h2 className="font-display text-sm font-bold text-[var(--tarp-text)]">
+                  How to get your Canvas API key (Access Token)
+                </h2>
+              </div>
+              {mode !== 'token' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('token');
+                    requestAnimationFrame(() => {
+                      document.getElementById('canvas-domain-input')?.focus();
+                    });
+                  }}
+                  className="text-xs font-semibold text-[var(--tarp-accent-text)] hover:underline whitespace-nowrap shrink-0"
+                >
+                  Use Access Token &rarr;
+                </button>
+              )}
+            </div>
+
+            <p className="text-xs text-[var(--tarp-text-muted)] leading-relaxed">
+              An Access Token lets Tarp sync your class grades, missing work flags, CBL outcomes, and direct assignment turn-ins.
+            </p>
+
+            <ol className="list-decimal list-inside space-y-1.5 text-xs text-[var(--tarp-text-secondary)] leading-relaxed">
+              <li>
+                Open your school&apos;s Canvas site and note the web address (e.g.{' '}
+                <code className="font-mono text-[var(--tarp-text)]">school.instructure.com</code>).
+              </li>
+              <li>
+                Click <strong>Account</strong> in the left navigation bar, then click{' '}
+                <strong>Settings</strong>.
+              </li>
+              <li>
+                Scroll down to <strong>Approved Integrations</strong> and select{' '}
+                <strong>+ New Access Token</strong>.
+              </li>
+              <li>
+                Type <span className="font-semibold text-[var(--tarp-text)]">Tarp</span> under Purpose, optionally set an expiration date, and click{' '}
+                <strong>Generate Token</strong>.
+              </li>
+              <li>
+                Copy the token immediately (Canvas hides it once you close the popup) and paste it into the{' '}
+                <strong>Access Token</strong> tab.
+              </li>
+            </ol>
+
+            <p className="text-[11px] text-[var(--tarp-text-muted)] pt-1 border-t border-[var(--tarp-border-subtle)]">
+              If your school hides the <strong>+ New Access Token</strong> button, switch to the{' '}
+              <strong>Calendar Feed (.ics)</strong> tab on the right instead—no API key required.
+            </p>
+          </section>
         </div>
 
         {/* Right Connection Card */}

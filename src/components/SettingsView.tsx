@@ -3,12 +3,11 @@ import {
   Calendar,
   Check,
   CheckCircle2,
-  Cpu,
-  Cloud,
   Eye,
   EyeOff,
   KeyRound,
   LogOut,
+  Mail,
   Palette,
   RefreshCw,
   RotateCcw,
@@ -19,6 +18,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { CanvasConnectionMode, CanvasWorkspaceData } from '../shared/types.ts';
+import type { GmailAuthState } from '../utils/gmailClient.ts';
+import { isValidEmailAddress, type TeacherContact } from '../utils/teacherContacts.ts';
+import { GoogleSignInButton } from './GoogleSignInButton.tsx';
 import {
   loadEncryptedCredentials,
   loadLastCanvasDomain,
@@ -26,7 +28,6 @@ import {
 import {
   THEMES,
   type DefaultStartView,
-  type DefaultTutorEngine,
   type DefaultTutorMode,
   type DefaultTutorModelSize,
   type PersonalizationSettings,
@@ -54,6 +55,13 @@ interface SettingsViewProps {
   onClearLocalDone: () => void;
   onClearSavedDeviceVault: () => Promise<void>;
   onOpenPersonalize: () => void;
+  gmailAuth: GmailAuthState;
+  isSigningInGmail: boolean;
+  gmailAuthError: string | null;
+  onSignInGmail: () => Promise<void>;
+  onSignOutGmail: () => Promise<void>;
+  teacherContacts: Record<string, TeacherContact>;
+  onSaveTeacherContact: (courseId: string, contact: TeacherContact) => void;
 }
 
 export function SettingsView({
@@ -72,6 +80,13 @@ export function SettingsView({
   onClearLocalDone,
   onClearSavedDeviceVault,
   onOpenPersonalize,
+  gmailAuth,
+  isSigningInGmail,
+  gmailAuthError,
+  onSignInGmail,
+  onSignOutGmail,
+  teacherContacts,
+  onSaveTeacherContact,
 }: SettingsViewProps) {
   const lastDomain = loadLastCanvasDomain();
   const [canvasMode, setCanvasMode] = useState<CanvasConnectionMode>(
@@ -88,6 +103,24 @@ export function SettingsView({
 
   const [canvasNotice, setCanvasNotice] = useState<string | null>(null);
   const [dataNotice, setDataNotice] = useState<string | null>(null);
+  const [teacherDrafts, setTeacherDrafts] = useState<Record<string, TeacherContact>>({});
+  const [teacherContactError, setTeacherContactError] = useState<string | null>(null);
+  const [teacherSavedId, setTeacherSavedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!workspace?.courses) return;
+    setTeacherDrafts((prev) => {
+      const next: Record<string, TeacherContact> = { ...prev };
+      for (const course of workspace.courses) {
+        const stored = teacherContacts[course.id];
+        next[course.id] = {
+          teacherName: stored?.teacherName ?? course.teacherName ?? '',
+          email: stored?.email ?? '',
+        };
+      }
+      return next;
+    });
+  }, [workspace?.courses, teacherContacts]);
 
   useEffect(() => {
     let active = true;
@@ -143,7 +176,7 @@ export function SettingsView({
 
   function handleResetAll() {
     onResetDefaults();
-    setDataNotice('Workspace and AI Tutor preferences were reset to defaults.');
+    setDataNotice('Workspace and Robert preferences were reset to defaults.');
   }
 
   const activeTheme = THEMES.find((t) => t.id === settings.themeId) ?? THEMES[0];
@@ -160,7 +193,7 @@ export function SettingsView({
             </h1>
           </div>
           <p className="text-sm text-[var(--tarp-text-muted)] mt-0.5">
-            Adjust your Canvas connection credentials, AI Tutor defaults, workspace behavior, and saved device data.
+            Adjust your Canvas connection credentials, Robert defaults, workspace behavior, and saved device data.
           </p>
         </div>
 
@@ -360,60 +393,188 @@ export function SettingsView({
         </form>
       </section>
 
-      {/* Section 2: AI Tutor Defaults */}
+      {/* Section 1B: Gmail & Class Teacher Emails */}
       <section className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[var(--tarp-border-subtle)] flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-[var(--tarp-accent-text)]" />
+          <Mail className="w-4 h-4 text-[var(--tarp-accent-text)]" />
           <h2 className="font-display text-sm font-semibold text-[var(--tarp-text)]">
-            AI Tutor defaults
+            Gmail &amp; class teacher emails
           </h2>
         </div>
 
         <div className="divide-y divide-[var(--tarp-border-subtle)]">
-          {/* Default Tutor Engine */}
+          {/* Gmail OAuth Account Row */}
           <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-sm font-medium text-[var(--tarp-text)]">Default AI engine</p>
+              <p className="text-sm font-medium text-[var(--tarp-text)]">
+                Google account for extension emails
+              </p>
               <p className="text-xs text-[var(--tarp-text-muted)] mt-0.5">
-                Choose whether the Tutor starts in browser-local mode or Cloud AI mode.
+                {gmailAuth.signedIn
+                  ? `Connected as ${gmailAuth.email}. Tarp always asks for confirmation before sending.`
+                  : 'Sign in with Google to send assignment extension requests directly through Gmail.'}
               </p>
             </div>
-            <div
-              role="radiogroup"
-              aria-label="Default AI engine"
-              className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--tarp-surface-track)] self-start sm:self-auto shrink-0"
-            >
+
+            {gmailAuth.signedIn ? (
               <button
                 type="button"
-                role="radio"
-                aria-checked={settings.tutorEngine === 'local'}
-                onClick={() => onUpdateSettings({ tutorEngine: 'local' as DefaultTutorEngine })}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                  settings.tutorEngine === 'local'
-                    ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
-                    : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
-                }`}
+                onClick={() => void onSignOutGmail()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border)] text-[var(--tarp-text-secondary)] hover:bg-[var(--tarp-surface-strong)] transition-colors self-start sm:self-auto shrink-0 whitespace-nowrap"
               >
-                <Cpu className="w-3.5 h-3.5" />
-                <span>Free On-Device</span>
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Disconnect Gmail</span>
               </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={settings.tutorEngine === 'cloud'}
-                onClick={() => onUpdateSettings({ tutorEngine: 'cloud' as DefaultTutorEngine })}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                  settings.tutorEngine === 'cloud'
-                    ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
-                    : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
-                }`}
-              >
-                <Cloud className="w-3.5 h-3.5" />
-                <span>Cloud AI</span>
-              </button>
-            </div>
+            ) : (
+              <div className="self-start sm:self-auto shrink-0">
+                <GoogleSignInButton
+                  onClick={() => void onSignInGmail()}
+                  disabled={isSigningInGmail}
+                />
+              </div>
+            )}
           </div>
 
+          {gmailAuthError && (
+            <div className="px-5 py-3 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+              {gmailAuthError}
+            </div>
+          )}
+
+          {/* Teacher Contacts per Class */}
+          <div className="px-5 py-4 space-y-3">
+            <div>
+              <p className="text-sm font-medium text-[var(--tarp-text)]">
+                Attached teacher emails by class
+              </p>
+              <p className="text-xs text-[var(--tarp-text-muted)] mt-0.5">
+                Save your teachers&apos; email addresses here or from the Classes tab so extension requests auto-fill.
+              </p>
+            </div>
+
+            {teacherContactError && (
+              <div
+                role="alert"
+                className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-xs text-red-800 dark:text-red-300"
+              >
+                {teacherContactError}
+              </div>
+            )}
+
+            {!workspace || workspace.courses.length === 0 ? (
+              <p className="text-xs text-[var(--tarp-text-muted)] py-1">
+                Connect your Canvas account to attach teacher emails to your classes.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {workspace.courses.map((course) => {
+                  const draft = teacherDrafts[course.id] ?? {
+                    teacherName: course.teacherName ?? '',
+                    email: '',
+                  };
+                  const savedContact = teacherContacts[course.id];
+                  const isDirty =
+                    draft.email.trim() !== (savedContact?.email ?? '') ||
+                    draft.teacherName.trim() !== (savedContact?.teacherName ?? (course.teacherName ?? ''));
+                  const justSaved = teacherSavedId === course.id;
+
+                  return (
+                    <div
+                      key={course.id}
+                      className="p-3 rounded-lg bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border)] flex flex-col md:flex-row md:items-center gap-2.5"
+                    >
+                      <div className="flex items-center gap-2 md:w-52 shrink-0 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 rounded-xs shrink-0"
+                          style={{ backgroundColor: course.color }}
+                        />
+                        <span className="text-xs font-semibold text-[var(--tarp-text)] truncate">
+                          {course.name}
+                        </span>
+                      </div>
+
+                      <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={draft.teacherName}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setTeacherDrafts((prev) => ({
+                              ...prev,
+                              [course.id]: { ...draft, teacherName: val },
+                            }));
+                          }}
+                          placeholder="Teacher name"
+                          aria-label={`Teacher name for ${course.name}`}
+                          className="px-2.5 py-1.5 text-xs bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-md text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)]"
+                        />
+                        <input
+                          type="email"
+                          value={draft.email}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setTeacherContactError(null);
+                            setTeacherDrafts((prev) => ({
+                              ...prev,
+                              [course.id]: { ...draft, email: val },
+                            }));
+                          }}
+                          placeholder="teacher@school.edu"
+                          aria-label={`Teacher email for ${course.name}`}
+                          className="px-2.5 py-1.5 text-xs bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-md text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)]"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cleaned = draft.email.trim();
+                          if (cleaned && !isValidEmailAddress(cleaned)) {
+                            setTeacherContactError(
+                              `Enter a valid email address for ${course.name}.`
+                            );
+                            return;
+                          }
+                          setTeacherContactError(null);
+                          onSaveTeacherContact(course.id, {
+                            teacherName: draft.teacherName.trim(),
+                            email: cleaned,
+                          });
+                          setTeacherSavedId(course.id);
+                          setTimeout(() => {
+                            setTeacherSavedId((curr) => (curr === course.id ? null : curr));
+                          }, 2000);
+                        }}
+                        disabled={!isDirty && !justSaved}
+                        className={`inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors shrink-0 whitespace-nowrap ${
+                          justSaved
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)] disabled:opacity-45'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{justSaved ? 'Saved' : 'Save'}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Section 2: Robert Defaults */}
+      <section className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[var(--tarp-border-subtle)] flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-[var(--tarp-accent-text)]" />
+          <h2 className="font-display text-sm font-semibold text-[var(--tarp-text)]">
+            Robert defaults
+          </h2>
+        </div>
+
+        <div className="divide-y divide-[var(--tarp-border-subtle)]">
           {/* Default On-Device Model */}
           <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
@@ -446,7 +607,7 @@ export function SettingsView({
             <div className="min-w-0">
               <p className="text-sm font-medium text-[var(--tarp-text)]">Default help style</p>
               <p className="text-xs text-[var(--tarp-text-muted)] mt-0.5">
-                Sets the starting mode whenever you open the AI Tutor tab.
+                Sets the starting mode whenever you open the Robert tab.
               </p>
             </div>
             <select
@@ -505,7 +666,7 @@ export function SettingsView({
               <option value="calendar">Calendar</option>
               <option value="summary">Summary</option>
               <option value="cbl">CBL Sheets</option>
-              <option value="tutor">AI Tutor</option>
+              <option value="tutor">Robert</option>
             </select>
           </div>
 

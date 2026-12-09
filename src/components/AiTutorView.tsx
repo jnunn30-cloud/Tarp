@@ -11,13 +11,10 @@ import {
   X,
   Square,
   Cpu,
-  Cloud,
 } from 'lucide-react';
 import type { CanvasAssignment, CanvasCourse } from '../shared/types.ts';
 import { formatDueLabel } from '../utils/dateBuckets.ts';
 import { buildTutorSystemInstruction, type TutorHelpMode } from '../utils/tutorPrompt.ts';
-
-type TutorEngine = 'local' | 'cloud';
 
 interface ChatMessage {
   id: string;
@@ -32,7 +29,6 @@ interface AiTutorViewProps {
   selectedAssignmentId: string | null;
   onSelectAssignmentId: (id: string | null) => void;
   connected: boolean;
-  defaultEngine?: TutorEngine;
   defaultModelSize?: 'fast' | 'balanced';
   defaultMode?: TutorHelpMode;
 }
@@ -249,17 +245,11 @@ export function AiTutorView({
   selectedAssignmentId,
   onSelectAssignmentId,
   connected,
-  defaultEngine = 'local',
   defaultModelSize = 'fast',
   defaultMode = 'guide',
 }: AiTutorViewProps) {
-  const [engine, setEngine] = useState<TutorEngine>(defaultEngine);
   const [localModelSize, setLocalModelSize] = useState<'fast' | 'balanced'>(defaultModelSize);
   const [mode, setMode] = useState<TutorHelpMode>(defaultMode);
-
-  useEffect(() => {
-    setEngine(defaultEngine);
-  }, [defaultEngine]);
 
   useEffect(() => {
     setLocalModelSize(defaultModelSize);
@@ -281,12 +271,7 @@ export function AiTutorView({
   const [localProgress, setLocalProgress] = useState<number>(0);
   const [localStatusText, setLocalStatusText] = useState<string>('');
   const [localDevice, setLocalDevice] = useState<'webgpu' | 'wasm' | null>(null);
-  const [cloudStatus, setCloudStatus] = useState<{
-    cloudAvailable: boolean;
-    providerLabel: string | null;
-  } | null>(null);
 
-  const abortControllerRef = useRef<AbortController | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const activeLocalReqRef = useRef<{
     requestId: string;
@@ -330,81 +315,11 @@ export function AiTutorView({
   }, [messages, isStreaming, localStatus, localProgress]);
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/tutor/status', { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { cloudAvailable?: boolean; providerLabel?: string | null } | null) => {
-        if (!active || !data) return;
-        setCloudStatus({
-          cloudAvailable: Boolean(data.cloudAvailable),
-          providerLabel: typeof data.providerLabel === 'string' ? data.providerLabel : null,
-        });
-      })
-      .catch(() => {
-        // Ignore non-fatal status check errors
-      });
     return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      abortControllerRef.current?.abort();
       workerRef.current?.terminate();
       workerRef.current = null;
     };
   }, []);
-
-  const starterPrompts = useMemo(() => {
-    if (selectedAssignment) {
-      return [
-        {
-          label: 'Break down this assignment',
-          prompt: `Break down "${selectedAssignment.title}" into clear steps so I know where to start.`,
-          mode: 'guide' as TutorHelpMode,
-        },
-        {
-          label: 'Walk me through the first step',
-          prompt: `Help me get started on step 1 of "${selectedAssignment.title}" without giving away the final answer.`,
-          mode: 'guide' as TutorHelpMode,
-        },
-        {
-          label: 'Explain the key concept',
-          prompt: `What core concepts do I need to understand for "${selectedAssignment.title}"?`,
-          mode: 'explain' as TutorHelpMode,
-        },
-        {
-          label: 'Quiz me before I submit',
-          prompt: `Give me 2 short practice questions related to "${selectedAssignment.title}" to check my understanding.`,
-          mode: 'quiz' as TutorHelpMode,
-        },
-      ];
-    }
-
-    return [
-      {
-        label: 'Solve a math problem step by step',
-        prompt: 'Can you help me solve a math problem step by step? Tell me what info you need from me first.',
-        mode: 'guide' as TutorHelpMode,
-      },
-      {
-        label: 'Explain a science concept simply',
-        prompt: 'Explain cellular respiration vs. photosynthesis in simple everyday language.',
-        mode: 'explain' as TutorHelpMode,
-      },
-      {
-        label: 'Review my essay paragraph',
-        prompt: 'I want to paste a paragraph from my essay so you can give feedback on clarity and structure.',
-        mode: 'review' as TutorHelpMode,
-      },
-      {
-        label: 'Quiz me to study',
-        prompt: 'Give me a quick 3-question study quiz. Ask me what subject and topic I am studying first.',
-        mode: 'quiz' as TutorHelpMode,
-      },
-    ];
-  }, [selectedAssignment]);
 
   function getOrCreateWorker(): Worker {
     if (workerRef.current) return workerRef.current;
@@ -512,15 +427,9 @@ export function AiTutorView({
     return worker;
   }
 
-  async function sendMessage(
-    textToSend: string,
-    modeToUse: TutorHelpMode,
-    engineOverride?: TutorEngine
-  ) {
+  async function sendMessage(textToSend: string, modeToUse: TutorHelpMode) {
     const trimmed = textToSend.trim();
     if (!trimmed || isStreaming) return;
-
-    const activeEngine = engineOverride ?? engine;
 
     setErrorMessage(null);
     setLastFailedPrompt(null);
@@ -541,157 +450,47 @@ export function AiTutorView({
     setDraft('');
     setIsStreaming(true);
 
-    if (activeEngine === 'local') {
-      const requestId = `loc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      activeLocalReqRef.current = {
-        requestId,
-        modelMsgId,
-        promptText: trimmed,
-        mode: modeToUse,
-        aborted: false,
-      };
+    const requestId = `loc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    activeLocalReqRef.current = {
+      requestId,
+      modelMsgId,
+      promptText: trimmed,
+      mode: modeToUse,
+      aborted: false,
+    };
 
-      const systemInstruction = buildTutorSystemInstruction(
-        modeToUse,
-        selectedAssignment
-          ? {
-              courseName: selectedAssignment.courseName,
-              assignmentTitle: selectedAssignment.title,
-              dueAt: selectedAssignment.dueAt,
-              pointsPossible: selectedAssignment.pointsPossible,
-              instructions: selectedAssignment.descriptionText,
-            }
-          : undefined
-      );
-
-      const workerMessages: Array<{
-        role: 'system' | 'user' | 'assistant';
-        content: string;
-      }> = [
-        { role: 'system', content: systemInstruction },
-        ...historySnapshot.slice(-10).map((turn) => ({
-          role: (turn.role === 'model' ? 'assistant' : 'user') as 'assistant' | 'user',
-          content: turn.text.slice(0, 2000),
-        })),
-        { role: 'user', content: trimmed.slice(0, 2500) },
-      ];
-
-      const worker = getOrCreateWorker();
-      worker.postMessage({
-        type: 'generate',
-        requestId,
-        modelSize: localModelSize,
-        messages: workerMessages,
-      });
-      return;
-    }
-
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    try {
-      const response = await fetch('/api/tutor/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        credentials: 'include',
-        signal: controller.signal,
-        body: JSON.stringify({
-          mode: modeToUse,
-          message: trimmed,
-          history: historySnapshot,
-          context: selectedAssignment
-            ? {
-                courseName: selectedAssignment.courseName,
-                assignmentTitle: selectedAssignment.title,
-                dueAt: selectedAssignment.dueAt,
-                pointsPossible: selectedAssignment.pointsPossible,
-                instructions: selectedAssignment.descriptionText,
-              }
-            : undefined,
-        }),
-      });
-
-      const contentType = response.headers.get('content-type') || '';
-      if (!response.ok || !contentType.includes('text/event-stream')) {
-        let errText = 'Could not reach the Cloud AI Tutor right now.';
-        try {
-          const json = (await response.json()) as { error?: string };
-          if (json?.error) errText = json.error;
-        } catch {
-          // Use fallback error text
-        }
-        throw new Error(errText);
-      }
-
-      if (!response.body) {
-        throw new Error('Streaming response body is unavailable.');
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let streamDone = false;
-
-      while (!streamDone) {
-        const { value, done } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line.startsWith('data:')) continue;
-          const payload = line.slice(5).trim();
-          if (!payload) continue;
-
-          let parsed: { delta?: string; done?: boolean; error?: string };
-          try {
-            parsed = JSON.parse(payload) as { delta?: string; done?: boolean; error?: string };
-          } catch {
-            continue;
+    const systemInstruction = buildTutorSystemInstruction(
+      modeToUse,
+      selectedAssignment
+        ? {
+            courseName: selectedAssignment.courseName,
+            assignmentTitle: selectedAssignment.title,
+            dueAt: selectedAssignment.dueAt,
+            pointsPossible: selectedAssignment.pointsPossible,
+            instructions: selectedAssignment.descriptionText,
           }
+        : undefined
+    );
 
-          if (parsed.error) {
-            throw new Error(parsed.error);
-          }
+    const workerMessages: Array<{
+      role: 'system' | 'user' | 'assistant';
+      content: string;
+    }> = [
+      { role: 'system', content: systemInstruction },
+      ...historySnapshot.slice(-10).map((turn) => ({
+        role: (turn.role === 'model' ? 'assistant' : 'user') as 'assistant' | 'user',
+        content: turn.text.slice(0, 2000),
+      })),
+      { role: 'user', content: trimmed.slice(0, 2500) },
+    ];
 
-          if (typeof parsed.delta === 'string' && parsed.delta.length > 0) {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === modelMsgId ? { ...m, text: m.text + parsed.delta } : m
-              )
-            );
-          }
-
-          if (parsed.done) {
-            streamDone = true;
-            break;
-          }
-        }
-      }
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') {
-        setMessages((prev) =>
-          prev.filter((m) => !(m.id === modelMsgId && m.text.trim() === ''))
-        );
-      } else {
-        const message =
-          err instanceof Error ? err.message : 'Unable to get a response from AI Tutor.';
-        setErrorMessage(message);
-        setLastFailedPrompt({ text: trimmed, mode: modeToUse });
-        setMessages((prev) =>
-          prev.filter((m) => !(m.id === modelMsgId && m.text.trim() === ''))
-        );
-      }
-    } finally {
-      abortControllerRef.current = null;
-      setIsStreaming(false);
-    }
+    const worker = getOrCreateWorker();
+    worker.postMessage({
+      type: 'generate',
+      requestId,
+      modelSize: localModelSize,
+      messages: workerMessages,
+    });
   }
 
   function handleSubmit(e: FormEvent) {
@@ -709,7 +508,6 @@ export function AiTutorView({
   }
 
   function handleResetChat() {
-    abortControllerRef.current?.abort();
     if (activeLocalReqRef.current) {
       activeLocalReqRef.current.aborted = true;
       workerRef.current?.postMessage({ type: 'abort' });
@@ -723,7 +521,6 @@ export function AiTutorView({
   }
 
   function handleStopStreaming() {
-    abortControllerRef.current?.abort();
     if (activeLocalReqRef.current) {
       activeLocalReqRef.current.aborted = true;
       workerRef.current?.postMessage({ type: 'abort' });
@@ -740,7 +537,7 @@ export function AiTutorView({
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[var(--tarp-accent-text)] shrink-0" />
             <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--tarp-text)]">
-              AI Tutor
+              Robert
             </h1>
           </div>
           <p className="text-sm text-[var(--tarp-text-muted)] mt-0.5">
@@ -749,65 +546,27 @@ export function AiTutorView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <div
-            role="radiogroup"
-            aria-label="Tutor engine"
-            className="inline-flex items-center gap-1 p-1 bg-[var(--tarp-surface-strong)] border border-[var(--tarp-border)] rounded-lg"
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={engine === 'local'}
-              onClick={() => {
-                setEngine('local');
-                setErrorMessage(null);
-              }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                engine === 'local'
-                  ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
-                  : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5 shrink-0" />
-              <span>Free On-Device</span>
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={engine === 'cloud'}
-              onClick={() => {
-                setEngine('cloud');
-                setErrorMessage(null);
-              }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                engine === 'cloud'
-                  ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
-                  : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
-              }`}
-            >
-              <Cloud className="w-3.5 h-3.5 shrink-0" />
-              <span>Cloud AI (No Download)</span>
-            </button>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--tarp-surface-strong)] border border-[var(--tarp-border)] text-[var(--tarp-text-secondary)]">
+            <Cpu className="w-3.5 h-3.5 shrink-0 text-[var(--tarp-accent-text)]" />
+            <span>On-Device AI</span>
           </div>
 
-          {engine === 'local' && (
-            <select
-              aria-label="On-device model size"
-              value={localModelSize}
-              disabled={isStreaming}
-              onChange={(e) => {
-                const nextSize = e.target.value === 'balanced' ? 'balanced' : 'fast';
-                setLocalModelSize(nextSize);
-                setLocalStatus('idle');
-                setLocalProgress(0);
-                setLocalStatusText('');
-              }}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--tarp-surface)] border border-[var(--tarp-border)] text-[var(--tarp-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)] disabled:opacity-60"
-            >
-              <option value="fast">Fast model (~130 MB)</option>
-              <option value="balanced">Balanced model (~350 MB)</option>
-            </select>
-          )}
+          <select
+            aria-label="On-device model size"
+            value={localModelSize}
+            disabled={isStreaming}
+            onChange={(e) => {
+              const nextSize = e.target.value === 'balanced' ? 'balanced' : 'fast';
+              setLocalModelSize(nextSize);
+              setLocalStatus('idle');
+              setLocalProgress(0);
+              setLocalStatusText('');
+            }}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--tarp-surface)] border border-[var(--tarp-border)] text-[var(--tarp-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)] disabled:opacity-60"
+          >
+            <option value="fast">Fast model (~130 MB)</option>
+            <option value="balanced">Balanced model (~350 MB)</option>
+          </select>
 
           {messages.length > 0 && (
             <button
@@ -824,7 +583,7 @@ export function AiTutorView({
 
       {/* Mode & Context Bar */}
       <section
-        aria-label="Tutor settings"
+        aria-label="Robert settings"
         className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl p-4 space-y-3.5"
       >
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -835,7 +594,7 @@ export function AiTutorView({
             </span>
             <div
               role="radiogroup"
-              aria-label="Tutor help style"
+              aria-label="Robert help style"
               className="inline-flex flex-wrap items-center gap-1 p-1 bg-[var(--tarp-surface-strong)] rounded-lg"
             >
               {HELP_MODES.map((item) => {
@@ -913,17 +672,13 @@ export function AiTutorView({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--tarp-text-muted)]">
           <span>{activeModeObj.hint}</span>
           <span>
-            {engine === 'local'
-              ? localStatus === 'ready' && localDevice
-                ? `Running free on your device (${localDevice.toUpperCase()})`
-                : 'Runs 100% free in your browser — no download setup needed after cache'
-              : cloudStatus?.cloudAvailable
-                ? `No download — powered by host Cloud AI${cloudStatus.providerLabel ? ` (${cloudStatus.providerLabel})` : ''}`
-                : 'No download — uses host server Cloud AI when configured, or switch to Free On-Device'}
+            {localStatus === 'ready' && localDevice
+              ? `Running free on your device (${localDevice.toUpperCase()})`
+              : 'Runs 100% free in your browser — no API keys needed'}
           </span>
         </div>
 
-        {engine === 'local' && localStatus === 'loading' && (
+        {localStatus === 'loading' && (
           <div className="pt-2 border-t border-[var(--tarp-border-subtle)] space-y-1.5">
             <div className="flex items-center justify-between text-xs text-[var(--tarp-text-secondary)]">
               <span>{localStatusText || 'Loading free on-device AI model...'}</span>
@@ -975,44 +730,23 @@ export function AiTutorView({
 
       {/* Conversation Card */}
       <section
-        aria-label="Tutor conversation"
+        aria-label="Conversation with Robert"
         className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl flex flex-col min-h-[420px] max-h-[64vh] overflow-hidden"
       >
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
           {messages.length === 0 ? (
-            <div className="py-6 space-y-6">
-              <div className="space-y-1.5 max-w-xl">
+            <div className="py-10 flex flex-col items-center justify-center text-center">
+              <div className="space-y-2 max-w-md">
                 <h2 className="font-display text-lg font-semibold text-[var(--tarp-text)]">
                   {selectedAssignment
                     ? `Ready to work on "${selectedAssignment.title}"`
                     : 'What are you working on today?'}
                 </h2>
-                <p className="text-sm text-[var(--tarp-text-muted)]">
+                <p className="text-sm text-[var(--tarp-text-muted)] leading-relaxed">
                   {selectedAssignment
-                    ? 'The assignment instructions are loaded for context. Ask a question below or pick a quick starter.'
-                    : 'Ask any math, science, writing, coding, or history question. You can also connect Canvas to attach a specific assignment.'}
+                    ? 'The assignment instructions are loaded for context. Type a question below to get started.'
+                    : 'Type any math, science, writing, coding, or history question below to ask Robert.'}
                 </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {starterPrompts.map((starter) => (
-                  <button
-                    key={starter.label}
-                    type="button"
-                    onClick={() => {
-                      setMode(starter.mode);
-                      void sendMessage(starter.prompt, starter.mode);
-                    }}
-                    className="text-left p-3.5 rounded-xl bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border)] hover:border-[var(--tarp-accent-border)] hover:bg-[var(--tarp-accent-soft)] transition-colors"
-                  >
-                    <p className="text-sm font-semibold text-[var(--tarp-text)]">
-                      {starter.label}
-                    </p>
-                    <p className="text-xs text-[var(--tarp-text-muted)] mt-1 line-clamp-2">
-                      {starter.prompt}
-                    </p>
-                  </button>
-                ))}
               </div>
             </div>
           ) : (
@@ -1038,7 +772,7 @@ export function AiTutorView({
                       <div className="flex items-center gap-2 text-xs text-[var(--tarp-text-muted)] py-0.5">
                         <span className="w-2 h-2 rounded-full bg-[var(--tarp-accent)] animate-pulse" />
                         <span>
-                          {engine === 'local' && localStatus === 'loading'
+                          {localStatus === 'loading'
                             ? localStatusText || `Preparing model (${localProgress}%)...`
                             : 'Thinking...'}
                         </span>
@@ -1060,23 +794,6 @@ export function AiTutorView({
                 <span>{errorMessage}</span>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                {engine === 'cloud' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEngine('local');
-                      setErrorMessage(null);
-                      if (lastFailedPrompt) {
-                        const retry = lastFailedPrompt;
-                        setMessages((prev) => prev.slice(0, -1));
-                        void sendMessage(retry.text, retry.mode, 'local');
-                      }
-                    }}
-                    className="text-xs font-semibold underline"
-                  >
-                    Use Free On-Device AI
-                  </button>
-                )}
                 {lastFailedPrompt && (
                   <button
                     type="button"
@@ -1114,7 +831,7 @@ export function AiTutorView({
                   ? `Ask about "${selectedAssignment.title}"...`
                   : 'Ask a homework question, paste a problem, or ask for a practice quiz...'
               }
-              aria-label="Message AI Tutor"
+              aria-label="Message Robert"
               className="flex-1 resize-none px-3.5 py-2.5 rounded-lg text-sm bg-[var(--tarp-surface)] border border-[var(--tarp-border-strong)] text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)]"
             />
             {isStreaming ? (
@@ -1138,9 +855,7 @@ export function AiTutorView({
             )}
           </div>
           <p className="text-[11px] text-[var(--tarp-text-muted)]">
-            {engine === 'local'
-              ? 'Free On-Device AI Tutor (runs locally in your browser) · Press Enter to send, Shift+Enter for a new line.'
-              : 'Cloud AI Tutor (no model download) · Press Enter to send, Shift+Enter for a new line.'}
+            Free On-Device Robert (runs locally in your browser) · Press Enter to send, Shift+Enter for a new line.
           </p>
         </form>
       </section>

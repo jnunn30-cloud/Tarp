@@ -1,11 +1,15 @@
-import { ExternalLink, BookOpen, ArrowRight } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { ExternalLink, BookOpen, ArrowRight, Mail, Pencil, Check, X } from 'lucide-react';
 import type { CanvasAssignment, CanvasCourse } from '../shared/types.ts';
 import { formatShortDueDate } from '../utils/dateBuckets.ts';
+import { isValidEmailAddress, type TeacherContact } from '../utils/teacherContacts.ts';
 
 interface CourseGridViewProps {
   courses: CanvasCourse[];
   assignments: CanvasAssignment[];
   localDoneIds: Set<string>;
+  teacherContacts: Record<string, TeacherContact>;
+  onSaveTeacherContact: (courseId: string, contact: TeacherContact) => void;
   onSelectCourseWork: (courseId: string) => void;
   onOpenAssignment: (assignment: CanvasAssignment) => void;
 }
@@ -67,10 +71,53 @@ export function CourseGridView({
   courses,
   assignments,
   localDoneIds,
+  teacherContacts,
+  onSaveTeacherContact,
   onSelectCourseWork,
   onOpenAssignment,
 }: CourseGridViewProps) {
   const nowMs = Date.now();
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
+  const [draftTeacherName, setDraftTeacherName] = useState('');
+  const [draftTeacherEmail, setDraftTeacherEmail] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+
+  function startEditing(course: CanvasCourse) {
+    const existing = teacherContacts[course.id];
+    setEditingCourseId(course.id);
+    setDraftTeacherName(existing?.teacherName || course.teacherName || '');
+    setDraftTeacherEmail(existing?.email || '');
+    setEditError(null);
+  }
+
+  function cancelEditing() {
+    setEditingCourseId(null);
+    setEditError(null);
+  }
+
+  function handleSaveCourseEmail(e: FormEvent, courseId: string) {
+    e.preventDefault();
+    const cleanedEmail = draftTeacherEmail.trim();
+    if (cleanedEmail && !isValidEmailAddress(cleanedEmail)) {
+      setEditError('Enter a valid email address.');
+      return;
+    }
+    onSaveTeacherContact(courseId, {
+      teacherName: draftTeacherName.trim(),
+      email: cleanedEmail,
+    });
+    setEditingCourseId(null);
+    setEditError(null);
+  }
+
+  function handleClearCourseEmail(courseId: string) {
+    onSaveTeacherContact(courseId, {
+      teacherName: '',
+      email: '',
+    });
+    setEditingCourseId(null);
+    setEditError(null);
+  }
 
   if (courses.length === 0) {
     return (
@@ -117,6 +164,9 @@ export function CourseGridView({
           const missingCount = courseItems.filter((a) => a.status === 'missing').length;
           const pastDueCount = courseItems.filter((a) => a.status === 'past_due').length;
 
+          const contact = teacherContacts[course.id];
+          const isEditing = editingCourseId === course.id;
+
           return (
             <article
               key={course.id}
@@ -145,9 +195,9 @@ export function CourseGridView({
                   )}
                 </div>
 
-                {course.teacherName && (
+                {(contact?.teacherName || course.teacherName) && (
                   <p className="relative z-10 text-xs font-medium text-white/95 truncate">
-                    {course.teacherName}
+                    {contact?.teacherName || course.teacherName}
                   </p>
                 )}
               </div>
@@ -195,6 +245,101 @@ export function CourseGridView({
                     </ul>
                   )}
                 </div>
+              </div>
+
+              {/* Teacher Email Attachment Strip */}
+              <div className="px-4 py-2.5 border-t border-[var(--tarp-border-subtle)] bg-[var(--tarp-surface)]">
+                {isEditing ? (
+                  <form
+                    onSubmit={(e) => handleSaveCourseEmail(e, course.id)}
+                    className="space-y-2"
+                  >
+                    <input
+                      type="text"
+                      value={draftTeacherName}
+                      onChange={(e) => setDraftTeacherName(e.target.value)}
+                      placeholder="Teacher name (optional)"
+                      aria-label={`Teacher name for ${course.name}`}
+                      className="w-full px-2.5 py-1.5 text-xs bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border-strong)] rounded-md text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)]"
+                    />
+                    <input
+                      type="email"
+                      value={draftTeacherEmail}
+                      onChange={(e) => {
+                        setDraftTeacherEmail(e.target.value);
+                        setEditError(null);
+                      }}
+                      placeholder="teacher@school.edu"
+                      aria-label={`Teacher email for ${course.name}`}
+                      className="w-full px-2.5 py-1.5 text-xs bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border-strong)] rounded-md text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)]"
+                    />
+                    {editError && (
+                      <p className="text-xs text-red-600 dark:text-red-400">{editError}</p>
+                    )}
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      {contact?.email ? (
+                        <button
+                          type="button"
+                          onClick={() => handleClearCourseEmail(course.id)}
+                          className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={cancelEditing}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]"
+                        >
+                          <X className="w-3 h-3" />
+                          <span>Cancel</span>
+                        </button>
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)]"
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>Save</span>
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                ) : contact?.email ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Mail className="w-3.5 h-3.5 text-[var(--tarp-accent-text)] shrink-0" />
+                      <span
+                        className="text-xs text-[var(--tarp-text-secondary)] truncate"
+                        title={contact.email}
+                      >
+                        {contact.email}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => startEditing(course)}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[var(--tarp-accent-text)] hover:underline shrink-0 whitespace-nowrap"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>Edit</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => startEditing(course)}
+                    className="w-full flex items-center justify-between gap-2 text-xs font-medium text-[var(--tarp-text-muted)] hover:text-[var(--tarp-accent-text)] transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5 shrink-0" />
+                      <span>Attach teacher email</span>
+                    </span>
+                    <span className="text-[var(--tarp-accent-text)]">+ Add</span>
+                  </button>
+                )}
               </div>
 
               {/* Footer Actions */}

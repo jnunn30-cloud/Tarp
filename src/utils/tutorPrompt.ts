@@ -24,7 +24,7 @@ export function buildTutorSystemInstruction(
   };
 
   const lines: string[] = [
-    'You are Tarp AI Tutor, a friendly, patient, and encouraging academic tutor for high school and college students.',
+    'You are Robert, a friendly, patient, and encouraging academic tutor for high school and college students.',
     modeGuidance[mode],
     'Keep responses concise, clear, and easy to read (aim for 120-260 words unless a longer breakdown is genuinely needed).',
     'Never fabricate grades, Canvas deadlines, or external citations. If something in the prompt is ambiguous, ask one brief clarifying question.',

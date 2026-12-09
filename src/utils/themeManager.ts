@@ -16,7 +16,6 @@ export type DefaultStartView =
   | 'cbl'
   | 'tutor';
 
-export type DefaultTutorEngine = 'local' | 'cloud';
 export type DefaultTutorModelSize = 'fast' | 'balanced';
 export type DefaultTutorMode = 'guide' | 'explain' | 'quiz' | 'review';
 export type BackgroundImageFit = 'cover' | 'contain' | 'tile';
@@ -223,7 +222,6 @@ export interface PersonalizationSettings {
   compactDensity: boolean;
   defaultHomeView: DefaultStartView;
   customNickname: string;
-  tutorEngine: DefaultTutorEngine;
   tutorModelSize: DefaultTutorModelSize;
   tutorHelpMode: DefaultTutorMode;
   customPalette: CustomColorPalette | null;
@@ -242,7 +240,6 @@ export const DEFAULT_PERSONALIZATION_SETTINGS: PersonalizationSettings = {
   compactDensity: false,
   defaultHomeView: 'command',
   customNickname: '',
-  tutorEngine: 'local',
   tutorModelSize: 'fast',
   tutorHelpMode: 'guide',
   customPalette: null,
@@ -337,10 +334,6 @@ export function loadPersonalization(): PersonalizationSettings {
           : DEFAULT_PERSONALIZATION_SETTINGS.defaultHomeView,
       customNickname:
         typeof parsed.customNickname === 'string' ? parsed.customNickname.slice(0, 40) : '',
-      tutorEngine:
-        parsed.tutorEngine === 'cloud' || parsed.tutorEngine === 'local'
-          ? parsed.tutorEngine
-          : DEFAULT_PERSONALIZATION_SETTINGS.tutorEngine,
       tutorModelSize:
         parsed.tutorModelSize === 'balanced' || parsed.tutorModelSize === 'fast'
           ? parsed.tutorModelSize

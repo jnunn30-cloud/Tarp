@@ -858,7 +858,7 @@ export function PersonalizationView({
               <option value="calendar">Calendar</option>
               <option value="summary">Summary</option>
               <option value="cbl">CBL Sheets</option>
-              <option value="tutor">AI Tutor</option>
+              <option value="tutor">Robert</option>
             </select>
           </div>
 

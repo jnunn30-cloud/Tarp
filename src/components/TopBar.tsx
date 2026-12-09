@@ -10,6 +10,7 @@ import {
   Palette,
   RefreshCw,
   Settings,
+  FileCheck2,
 } from 'lucide-react';
 
 export type WorkspaceView =
@@ -19,6 +20,7 @@ export type WorkspaceView =
   | 'calendar'
   | 'summary'
   | 'cbl'
+  | 'grader'
   | 'tutor'
   | 'personalize'
   | 'settings'
@@ -87,11 +89,12 @@ export function TopBar({
         { id: 'command', label: 'Command Center', mobileLabel: 'Home' },
         { id: 'upcoming', label: 'Upcoming', mobileLabel: 'Upcoming' },
         { id: 'classes', label: 'Classes', mobileLabel: 'Classes' },
-        { id: 'tutor', label: 'Tutor', mobileLabel: 'Tutor' },
+        { id: 'tutor', label: 'Robert', mobileLabel: 'Robert' },
       ]
     : [
         { id: 'command', label: 'Home', mobileLabel: 'Home' },
-        { id: 'tutor', label: 'Tutor', mobileLabel: 'Tutor' },
+        { id: 'tutor', label: 'Robert', mobileLabel: 'Robert' },
+        { id: 'grader', label: 'Work Grader', mobileLabel: 'Grader' },
       ];
 
   interface DropdownMenuItem {
@@ -122,6 +125,12 @@ export function TopBar({
       description: 'Mastery outcomes and grading sheets',
       icon: ClipboardCheck,
     },
+    {
+      id: 'grader',
+      label: 'Work Grader',
+      description: 'Grade slides or docs against rubrics',
+      icon: FileCheck2,
+    },
   ];
 
   const workspaceMenuItems: DropdownMenuItem[] = [
@@ -134,14 +143,17 @@ export function TopBar({
     {
       id: 'settings',
       label: 'Settings',
-      description: 'Canvas connection, tutor, and data',
+      description: 'Canvas connection, Robert, and data',
       icon: Settings,
     },
   ];
 
   const isAcademicActive =
     connected &&
-    (activeView === 'calendar' || activeView === 'summary' || activeView === 'cbl');
+    (activeView === 'calendar' ||
+      activeView === 'summary' ||
+      activeView === 'cbl' ||
+      activeView === 'grader');
   const isWorkspaceActive = activeView === 'personalize' || activeView === 'settings';
 
   function isTabActive(id: WorkspaceView): boolean {
