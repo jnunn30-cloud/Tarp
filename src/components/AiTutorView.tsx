@@ -32,6 +32,9 @@ interface AiTutorViewProps {
   selectedAssignmentId: string | null;
   onSelectAssignmentId: (id: string | null) => void;
   connected: boolean;
+  defaultEngine?: TutorEngine;
+  defaultModelSize?: 'fast' | 'balanced';
+  defaultMode?: TutorHelpMode;
 }
 
 const HELP_MODES: Array<{
@@ -246,10 +249,25 @@ export function AiTutorView({
   selectedAssignmentId,
   onSelectAssignmentId,
   connected,
+  defaultEngine = 'local',
+  defaultModelSize = 'fast',
+  defaultMode = 'guide',
 }: AiTutorViewProps) {
-  const [engine, setEngine] = useState<TutorEngine>('local');
-  const [localModelSize, setLocalModelSize] = useState<'fast' | 'balanced'>('fast');
-  const [mode, setMode] = useState<TutorHelpMode>('guide');
+  const [engine, setEngine] = useState<TutorEngine>(defaultEngine);
+  const [localModelSize, setLocalModelSize] = useState<'fast' | 'balanced'>(defaultModelSize);
+  const [mode, setMode] = useState<TutorHelpMode>(defaultMode);
+
+  useEffect(() => {
+    setEngine(defaultEngine);
+  }, [defaultEngine]);
+
+  useEffect(() => {
+    setLocalModelSize(defaultModelSize);
+  }, [defaultModelSize]);
+
+  useEffect(() => {
+    setMode(defaultMode);
+  }, [defaultMode]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
@@ -263,6 +281,10 @@ export function AiTutorView({
   const [localProgress, setLocalProgress] = useState<number>(0);
   const [localStatusText, setLocalStatusText] = useState<string>('');
   const [localDevice, setLocalDevice] = useState<'webgpu' | 'wasm' | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<{
+    cloudAvailable: boolean;
+    providerLabel: string | null;
+  } | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const workerRef = useRef<Worker | null>(null);
@@ -306,6 +328,25 @@ export function AiTutorView({
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, isStreaming, localStatus, localProgress]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/tutor/status', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { cloudAvailable?: boolean; providerLabel?: string | null } | null) => {
+        if (!active || !data) return;
+        setCloudStatus({
+          cloudAvailable: Boolean(data.cloudAvailable),
+          providerLabel: typeof data.providerLabel === 'string' ? data.providerLabel : null,
+        });
+      })
+      .catch(() => {
+        // Ignore non-fatal status check errors
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -745,7 +786,7 @@ export function AiTutorView({
               }`}
             >
               <Cloud className="w-3.5 h-3.5 shrink-0" />
-              <span>Cloud AI</span>
+              <span>Cloud AI (No Download)</span>
             </button>
           </div>
 
@@ -875,8 +916,10 @@ export function AiTutorView({
             {engine === 'local'
               ? localStatus === 'ready' && localDevice
                 ? `Running free on your device (${localDevice.toUpperCase()})`
-                : 'Runs 100% free in your browser — no API key or billing needed'
-              : 'Uses your Secrets API key (Gemini, Groq, or OpenRouter)'}
+                : 'Runs 100% free in your browser — no download setup needed after cache'
+              : cloudStatus?.cloudAvailable
+                ? `No download — powered by host Cloud AI${cloudStatus.providerLabel ? ` (${cloudStatus.providerLabel})` : ''}`
+                : 'No download — uses host server Cloud AI when configured, or switch to Free On-Device'}
           </span>
         </div>
 
@@ -1097,7 +1140,7 @@ export function AiTutorView({
           <p className="text-[11px] text-[var(--tarp-text-muted)]">
             {engine === 'local'
               ? 'Free On-Device AI Tutor (runs locally in your browser) · Press Enter to send, Shift+Enter for a new line.'
-              : 'Cloud AI Tutor · Press Enter to send, Shift+Enter for a new line.'}
+              : 'Cloud AI Tutor (no model download) · Press Enter to send, Shift+Enter for a new line.'}
           </p>
         </form>
       </section>

@@ -20,8 +20,10 @@ import {
 } from './server/canvasService.ts';
 import { validateCanvasBaseUrl, validateCanvasIcsUrl } from './server/urlGuard.ts';
 import {
+  getTutorCloudStatus,
   streamTutorReply,
   type TutorAssignmentContext,
+  type TutorChatInput,
   type TutorHelpMode,
   type TutorHistoryTurn,
 } from './server/tutorService.ts';
@@ -34,8 +36,24 @@ const SESSION_COOKIE_NAME = 'cs_canvas_session';
 const PORT = Number(process.env.PORT || 3000);
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '64kb' }));
+
+app.use((req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (isHttpsRequest(req)) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 
 function isHttpsRequest(req: Request): boolean {
   if (req.secure) return true;
@@ -76,25 +94,29 @@ function clearSessionCookie(req: Request, res: Response): void {
 }
 
 function verifyRequestOrigin(req: Request, res: Response, next: NextFunction): void {
-  const customHeader = req.headers['x-requested-with'];
-  if (customHeader === 'XMLHttpRequest') {
-    next();
-    return;
-  }
-
   const origin = req.headers.origin;
-  const host = (req.headers['x-forwarded-host'] as string | undefined) || req.headers.host;
-  if (origin && host) {
+  const rawHost = (req.headers['x-forwarded-host'] as string | undefined) || req.headers.host || '';
+  const expectedHost = rawHost.split(',')[0].trim().toLowerCase();
+
+  if (typeof origin === 'string' && origin.trim()) {
     try {
       const parsedOrigin = new URL(origin);
-      if (parsedOrigin.host === host) {
+      if (expectedHost && parsedOrigin.host.toLowerCase() === expectedHost) {
         next();
         return;
       }
     } catch {
       // fall through to 403
     }
+    res.status(403).json({ error: 'Invalid request origin.' });
+    return;
   }
+
+  if (req.headers['x-requested-with'] === 'XMLHttpRequest') {
+    next();
+    return;
+  }
+
   res.status(403).json({ error: 'Invalid request origin.' });
 }
 
@@ -394,7 +416,10 @@ app.post('/api/canvas/submit', verifyRequestOrigin, async (req: Request, res: Re
 
 const VALID_TUTOR_MODES = new Set<TutorHelpMode>(['guide', 'explain', 'quiz', 'review']);
 
-app.post('/api/tutor/chat', verifyRequestOrigin, async (req: Request, res: Response) => {
+function parseTutorChatInput(
+  req: Request,
+  res: Response
+): TutorChatInput | null {
   const body = (req.body ?? {}) as {
     mode?: unknown;
     message?: unknown;
@@ -405,11 +430,11 @@ app.post('/api/tutor/chat', verifyRequestOrigin, async (req: Request, res: Respo
   const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
   if (!rawMessage) {
     res.status(400).json({ error: 'Enter a question or prompt for the AI Tutor.' });
-    return;
+    return null;
   }
   if (rawMessage.length > 4000) {
     res.status(400).json({ error: 'Message is too long (maximum 4,000 characters).' });
-    return;
+    return null;
   }
 
   const mode: TutorHelpMode =
@@ -455,16 +480,22 @@ app.post('/api/tutor/chat', verifyRequestOrigin, async (req: Request, res: Respo
     }
   }
 
-  let clientClosed = false;
-  req.on('close', () => {
-    clientClosed = true;
-  });
-
-  const iterator = streamTutorReply({
+  return {
     mode,
     message: rawMessage,
     history,
     context,
+  };
+}
+
+async function pipeTutorStreamToSse(
+  req: Request,
+  res: Response,
+  iterator: AsyncGenerator<string, void, unknown>
+): Promise<void> {
+  let clientClosed = false;
+  req.on('close', () => {
+    clientClosed = true;
   });
 
   try {
@@ -475,7 +506,7 @@ app.post('/api/tutor/chat', verifyRequestOrigin, async (req: Request, res: Respo
     }
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Cache-Control', 'no-cache, no-store, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
@@ -501,10 +532,15 @@ app.post('/api/tutor/chat', verifyRequestOrigin, async (req: Request, res: Respo
     }
   } catch (err) {
     const anyErr = err as { statusCode?: number; message?: string };
-    const statusCode = anyErr?.statusCode && anyErr.statusCode >= 400 && anyErr.statusCode < 600
-      ? anyErr.statusCode
-      : 502;
-    const message = anyErr?.message || 'Unable to get a response from AI Tutor.';
+    const hasCuratedStatus =
+      typeof anyErr?.statusCode === 'number' &&
+      anyErr.statusCode >= 400 &&
+      anyErr.statusCode < 600;
+    const statusCode = hasCuratedStatus ? anyErr.statusCode! : 502;
+    const message =
+      hasCuratedStatus && anyErr?.message
+        ? anyErr.message
+        : 'Unable to get a response from AI Tutor.';
 
     if (!res.headersSent) {
       res.status(statusCode).json({ error: message });
@@ -513,6 +549,16 @@ app.post('/api/tutor/chat', verifyRequestOrigin, async (req: Request, res: Respo
       res.end();
     }
   }
+}
+
+app.get('/api/tutor/status', (_req: Request, res: Response) => {
+  res.json(getTutorCloudStatus());
+});
+
+app.post('/api/tutor/chat', verifyRequestOrigin, async (req: Request, res: Response) => {
+  const input = parseTutorChatInput(req, res);
+  if (!input) return;
+  await pipeTutorStreamToSse(req, res, streamTutorReply(input));
 });
 
 async function startServer() {

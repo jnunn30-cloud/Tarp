@@ -1,5 +1,3 @@
-import { GoogleGenAI, ThinkingLevel, type Content } from '@google/genai';
-
 export type TutorHelpMode = 'guide' | 'explain' | 'quiz' | 'review';
 
 export interface TutorHistoryTurn {
@@ -22,31 +20,44 @@ export interface TutorChatInput {
   context?: TutorAssignmentContext;
 }
 
-const TUTOR_MODEL = 'gemini-4-hydrogen';
-const TUTOR_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+export type CloudProviderId = 'cloudflare';
 
-let cachedAiClient: GoogleGenAI | null = null;
+export interface TutorCloudStatus {
+  cloudAvailable: boolean;
+  activeProvider: CloudProviderId | null;
+  providerLabel: string | null;
+}
 
-function getAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    const err = new Error(
-      'AI Tutor is not configured yet because GEMINI_API_KEY is missing. Add your Gemini API key in Settings > Secrets.'
-    );
-    (err as Error & { statusCode?: number }).statusCode = 503;
-    throw err;
-  }
-  if (!cachedAiClient) {
-    cachedAiClient = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-  }
-  return cachedAiClient;
+let cachedCloudflareAccount: { token: string; accountId: string } | null = null;
+
+function readConfiguredKeys(): {
+  cloudflareToken: string | null;
+  cloudflareAccountId: string | null;
+} {
+  const cloudflareToken =
+    process.env.CLOUDFLARE_API_TOKEN?.trim() ||
+    process.env.CLOUDFLARE_API_KEY?.trim() ||
+    process.env.CF_API_TOKEN?.trim() ||
+    process.env.CF_API_KEY?.trim() ||
+    null;
+  const cloudflareAccountId =
+    process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || process.env.CF_ACCOUNT_ID?.trim() || null;
+
+  return {
+    cloudflareToken,
+    cloudflareAccountId,
+  };
+}
+
+export function getTutorCloudStatus(): TutorCloudStatus {
+  const { cloudflareToken } = readConfiguredKeys();
+  const activeProvider: CloudProviderId | null = cloudflareToken ? 'cloudflare' : null;
+
+  return {
+    cloudAvailable: activeProvider !== null,
+    activeProvider,
+    providerLabel: activeProvider ? 'Cloudflare Workers AI' : null,
+  };
 }
 
 function buildSystemInstruction(
@@ -68,6 +79,7 @@ function buildSystemInstruction(
     'You are Tarp AI Tutor, a friendly, patient, and encouraging academic tutor for high school and college students.',
     modeGuidance[mode],
     'Keep responses concise, clear, and easy to read (aim for 120-260 words unless a longer breakdown is genuinely needed).',
+    'Format math clearly with plain readable expressions or Unicode symbols (like x = 6, 2^2, sqrt(x)) instead of raw LaTeX delimiters like \\[ \\] or \\( \\).',
     'Never fabricate grades, Canvas deadlines, or external citations. If something in the prompt is ambiguous, ask one brief clarifying question.',
   ];
 
@@ -112,68 +124,60 @@ function extractReadableErrorMessage(raw: string): string {
   return current.replace(/\s+/g, ' ').trim();
 }
 
-function formatGeminiError(err: unknown): { statusCode: number; message: string } {
-  const anyErr = err as { status?: number; statusCode?: number; message?: string };
-  const status = anyErr?.statusCode || anyErr?.status || 500;
-  const rawMessage = extractReadableErrorMessage(anyErr?.message || '');
+function formatOpenAiCompatibleError(
+  providerLabel: string,
+  err: unknown
+): { statusCode: number; message: string } {
+  const anyErr = err as { statusCode?: number; status?: number; name?: string };
+  const status = anyErr?.statusCode || anyErr?.status || 502;
+  const name = anyErr?.name || '';
 
-  if (status === 400 && /api[_ ]?key/i.test(rawMessage)) {
+  if (name === 'TimeoutError' || name === 'AbortError' || status === 408) {
     return {
-      statusCode: 400,
-      message: 'Your Gemini API key appears invalid. Check your key in the Settings > Secrets panel.',
+      statusCode: 504,
+      message: `${providerLabel} took too long to respond. Try again or switch to Free On-Device AI.`,
     };
   }
-  if (status === 403 || /PERMISSION_DENIED/i.test(rawMessage)) {
-    if (/free tier is not available/i.test(rawMessage)) {
-      return {
-        statusCode: 403,
-        message:
-          'The Gemini API free tier is disabled on this project’s API key. Set a valid Gemini API key in Settings > Secrets (or enable billing on the AI Studio project).',
-      };
-    }
+  if (status === 401 || status === 403) {
     return {
       statusCode: 403,
-      message: rawMessage
-        ? `Gemini API access was denied: ${rawMessage}`
-        : 'Gemini API access was denied. Verify that GEMINI_API_KEY is set and valid in Settings > Secrets.',
+      message: `${providerLabel} rejected the server credential. Verify your token in Settings > Secrets or host environment variables, or use Free On-Device AI.`,
     };
   }
-  if (status === 429 || /RESOURCE_EXHAUSTED/i.test(rawMessage)) {
-    return {
-      statusCode: 429,
-      message:
-        'Free-tier rate limit reached for a moment. Wait a few seconds and try sending your question again.',
-    };
-  }
-  if (status === 404 || /NOT_FOUND/i.test(rawMessage)) {
+  if (status === 404) {
     return {
       statusCode: 502,
-      message: 'The tutor model is currently unavailable. Please try again in a moment.',
+      message: `The ${providerLabel} tutor model is currently unavailable. Try again in a moment or use Free On-Device AI.`,
     };
   }
-  if (status === 503 && rawMessage.includes('Settings > Secrets')) {
-    return { statusCode: 503, message: rawMessage };
+  if (status === 429) {
+    return {
+      statusCode: 429,
+      message: `${providerLabel} rate limit reached for a moment. Wait a few seconds and try again, or switch to Free On-Device AI.`,
+    };
+  }
+  if (status >= 500) {
+    return {
+      statusCode: 502,
+      message: `${providerLabel} is temporarily unavailable. Try again shortly or use Free On-Device AI.`,
+    };
   }
 
   return {
-    statusCode: status >= 400 && status < 600 ? status : 502,
-    message: rawMessage || 'Could not reach the AI Tutor right now. Please try again.',
+    statusCode: 400,
+    message: `Could not complete the request with ${providerLabel}. Try rephrasing or use Free On-Device AI.`,
   };
-}
-
-function isRetryableError(err: unknown): boolean {
-  const status = (err as { status?: number })?.status;
-  return status === 500 || status === 502 || status === 503 || status === 504;
 }
 
 async function* streamOpenAiCompatible(params: {
   url: string;
-  apiKey: string;
+  apiKey?: string;
   model: string;
   systemInstruction: string;
   history: TutorHistoryTurn[];
   message: string;
   extraHeaders?: Record<string, string>;
+  extraBody?: Record<string, unknown>;
 }): AsyncGenerator<string, void, unknown> {
   const messages = [
     { role: 'system', content: params.systemInstruction },
@@ -187,17 +191,23 @@ async function* streamOpenAiCompatible(params: {
     { role: 'user', content: params.message.trim().slice(0, 4000) },
   ];
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(params.extraHeaders ?? {}),
+  };
+  if (params.apiKey) {
+    headers.Authorization = `Bearer ${params.apiKey}`;
+  }
+
   const response = await fetch(params.url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${params.apiKey}`,
-      ...(params.extraHeaders ?? {}),
-    },
+    headers,
+    signal: AbortSignal.timeout(20000),
     body: JSON.stringify({
       model: params.model,
       messages,
       stream: true,
+      ...(params.extraBody ?? {}),
     }),
   });
 
@@ -239,120 +249,97 @@ async function* streamOpenAiCompatible(params: {
   }
 }
 
-export async function* streamTutorReply(input: TutorChatInput): AsyncGenerator<string, void, unknown> {
-  const systemInstruction = buildSystemInstruction(input.mode, input.context);
-  const groqKey = process.env.GROQ_API_KEY?.trim();
-  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
+async function resolveCloudflareAccountId(
+  apiToken: string,
+  explicitAccountId: string | null
+): Promise<string> {
+  if (explicitAccountId) {
+    return explicitAccountId;
+  }
+  if (cachedCloudflareAccount && cachedCloudflareAccount.token === apiToken) {
+    return cachedCloudflareAccount.accountId;
+  }
 
-  const tryAlternativeCloudProviders = async function* (): AsyncGenerator<string, boolean, unknown> {
-    if (groqKey) {
-      yield* streamOpenAiCompatible({
-        url: 'https://api.groq.com/openai/v1/chat/completions',
-        apiKey: groqKey,
-        model: 'llama-3.3-70b-versatile',
-        systemInstruction,
-        history: input.history,
-        message: input.message,
-      });
-      return true;
-    }
-    if (openRouterKey) {
-      yield* streamOpenAiCompatible({
-        url: 'https://openrouter.ai/api/v1/chat/completions',
-        apiKey: openRouterKey,
-        model: 'meta-llama/llama-3.3-70b-instruct:free',
-        systemInstruction,
-        history: input.history,
-        message: input.message,
-        extraHeaders: {
-          'X-Title': 'Tarp AI Tutor',
-        },
-      });
-      return true;
-    }
-    return false;
-  };
+  const res = await fetch('https://api.cloudflare.com/client/v4/accounts?per_page=5', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${apiToken}`,
+      'Content-Type': 'application/json',
+    },
+    signal: AbortSignal.timeout(10000),
+  });
 
-  let ai: GoogleGenAI;
-  try {
-    ai = getAiClient();
-  } catch (err) {
-    if (groqKey || openRouterKey) {
-      yield* tryAlternativeCloudProviders();
-      return;
-    }
+  if (!res.ok) {
+    const err = new Error(
+      'Could not look up your Cloudflare Account ID automatically. Add CLOUDFLARE_ACCOUNT_ID alongside CLOUDFLARE_API_TOKEN in Settings > Secrets.'
+    );
+    (err as Error & { statusCode?: number }).statusCode = res.status === 401 || res.status === 403 ? 403 : 502;
     throw err;
   }
 
-  const contents: Content[] = input.history
-    .slice(-16)
-    .filter((turn) => (turn.role === 'user' || turn.role === 'model') && turn.text.trim().length > 0)
-    .map((turn) => ({
-      role: turn.role,
-      parts: [{ text: turn.text.slice(0, 4000) }],
-    }));
+  const data = (await res.json()) as { result?: Array<{ id?: string }> };
+  const accountId = data.result?.[0]?.id?.trim();
+  if (!accountId) {
+    const err = new Error(
+      'No Cloudflare account was found for that token. Add CLOUDFLARE_ACCOUNT_ID alongside CLOUDFLARE_API_TOKEN in Settings > Secrets.'
+    );
+    (err as Error & { statusCode?: number }).statusCode = 400;
+    throw err;
+  }
 
-  contents.push({
-    role: 'user',
-    parts: [{ text: input.message.trim().slice(0, 4000) }],
-  });
+  cachedCloudflareAccount = { token: apiToken, accountId };
+  return accountId;
+}
 
-  const modelsToTry = [TUTOR_MODEL, TUTOR_FALLBACK_MODEL];
-  let lastError: unknown;
+export async function* streamTutorReply(input: TutorChatInput): AsyncGenerator<string, void, unknown> {
+  const systemInstruction = buildSystemInstruction(input.mode, input.context);
+  const { cloudflareToken, cloudflareAccountId } = readConfiguredKeys();
 
-  for (let mIdx = 0; mIdx < modelsToTry.length; mIdx += 1) {
-    const model = modelsToTry[mIdx];
-    const isLastModel = mIdx === modelsToTry.length - 1;
+  if (!cloudflareToken) {
+    const err = new Error(
+      'Cloud AI Tutor is not configured yet. Add CLOUDFLARE_API_TOKEN (and optionally CLOUDFLARE_ACCOUNT_ID) in Settings > Secrets or host environment variables, or use Free On-Device AI.'
+    );
+    (err as Error & { statusCode?: number }).statusCode = 503;
+    throw err;
+  }
 
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      let yieldedAny = false;
-      try {
-        const stream = await ai.models.generateContentStream({
-          model,
-          contents,
-          config: {
-            systemInstruction,
-            ...(model === TUTOR_MODEL
-              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-              : {}),
-          },
-        });
+  const accountId = await resolveCloudflareAccountId(cloudflareToken, cloudflareAccountId);
+  const cfUrl = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/chat/completions`;
+  const cfModels = [
+    '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+    '@cf/meta/llama-3.1-8b-instruct',
+  ];
 
-        for await (const chunk of stream) {
-          if (chunk.text) {
-            yieldedAny = true;
-            yield chunk.text;
-          }
-        }
-        return;
-      } catch (err) {
-        lastError = err;
-        const status = (err as { status?: number })?.status;
-        if (!yieldedAny && attempt < 2 && isRetryableError(err)) {
-          await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
-          continue;
-        }
-        if (!yieldedAny && !isLastModel && (status === 403 || status === 404)) {
-          break;
-        }
-        if (!yieldedAny && (groqKey || openRouterKey)) {
-          yield* tryAlternativeCloudProviders();
-          return;
-        }
-        const formatted = formatGeminiError(err);
-        const wrapped = new Error(formatted.message);
-        (wrapped as Error & { statusCode?: number }).statusCode = formatted.statusCode;
-        throw wrapped;
+  let lastCfErr: unknown;
+  for (let i = 0; i < cfModels.length; i += 1) {
+    let yielded = false;
+    try {
+      for await (const chunk of streamOpenAiCompatible({
+        url: cfUrl,
+        apiKey: cloudflareToken,
+        model: cfModels[i],
+        systemInstruction,
+        history: input.history,
+        message: input.message,
+      })) {
+        yielded = true;
+        yield chunk;
       }
+      return;
+    } catch (err) {
+      lastCfErr = err;
+      const status = (err as { statusCode?: number })?.statusCode;
+      if (!yielded && i < cfModels.length - 1 && (status === 400 || status === 404)) {
+        continue;
+      }
+      const formatted = formatOpenAiCompatibleError('Cloudflare Workers AI', err);
+      const wrapped = new Error(formatted.message);
+      (wrapped as Error & { statusCode?: number }).statusCode = formatted.statusCode;
+      throw wrapped;
     }
   }
 
-  if (groqKey || openRouterKey) {
-    yield* tryAlternativeCloudProviders();
-    return;
-  }
-
-  const formatted = formatGeminiError(lastError);
+  const formatted = formatOpenAiCompatibleError('Cloudflare Workers AI', lastCfErr);
   const wrapped = new Error(formatted.message);
   (wrapped as Error & { statusCode?: number }).statusCode = formatted.statusCode;
   throw wrapped;

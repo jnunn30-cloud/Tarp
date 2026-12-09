@@ -208,6 +208,22 @@
   transition: background-color 180ms ease, color 180ms ease;
 }
 
+[data-font="serif"] {
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --font-sans: "Lora", ui-serif, Georgia, serif;
+}
+
+[data-font="mono"] {
+  --font-display: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+[data-has-bg-image="true"] header,
+[data-has-bg-image="true"] aside {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
 [data-density="compact"] .tarp-row {
   padding-top: 0.45rem;
   padding-bottom: 0.45rem;

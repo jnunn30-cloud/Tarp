@@ -18,6 +18,7 @@ import { ClassSummaryView } from './components/ClassSummaryView.tsx';
 import { CommandCenterView } from './components/CommandCenterView.tsx';
 import { PersonalizationView } from './components/PersonalizationView.tsx';
 import { AiTutorView } from './components/AiTutorView.tsx';
+import { SettingsView } from './components/SettingsView.tsx';
 import { AssignmentDrawer } from './components/AssignmentDrawer.tsx';
 import {
   clearEncryptedCredentials,
@@ -27,11 +28,20 @@ import {
   type SavedCanvasInput,
 } from './utils/deviceVault.ts';
 import {
+  DEFAULT_PERSONALIZATION_SETTINGS,
+  THEMES,
   applyThemeToDocument,
+  isHexDark,
   loadPersonalization,
   savePersonalization,
   type PersonalizationSettings,
 } from './utils/themeManager.ts';
+import {
+  clearCustomBackgroundImage,
+  loadCustomBackgroundImage,
+  processAndSaveBackgroundImage,
+  type StoredBackgroundImage,
+} from './utils/backgroundVault.ts';
 
 const LOCAL_DONE_STORAGE_KEY = 'coursestream_local_done_ids_v1';
 
@@ -57,9 +67,10 @@ function saveLocalDoneIds(ids: Set<string>): void {
 export default function App() {
   const [personalization, setPersonalization] = useState<PersonalizationSettings>(() => {
     const loaded = loadPersonalization();
-    applyThemeToDocument(loaded);
+    applyThemeToDocument(loaded, false);
     return loaded;
   });
+  const [customBgImage, setCustomBgImage] = useState<StoredBackgroundImage | null>(null);
   const [initializing, setInitializing] = useState(true);
   const [workspace, setWorkspace] = useState<CanvasWorkspaceData | null>(null);
   const [activeView, setActiveView] = useState<WorkspaceView>(() => loadPersonalization().defaultHomeView);
@@ -98,7 +109,7 @@ export default function App() {
   const performConnect = useCallback(
     async (
       payload: SavedCanvasInput & { remember: boolean },
-      options?: { silent?: boolean }
+      options?: { silent?: boolean; stayOnCurrentView?: boolean }
     ): Promise<boolean> => {
       const silent = Boolean(options?.silent);
       if (!silent) {
@@ -149,7 +160,9 @@ export default function App() {
         if (!silent) {
           setSelectedCourseId(null);
           setShowSwitchModal(false);
-          setActiveView(personalization.defaultHomeView);
+          if (!options?.stayOnCurrentView) {
+            setActiveView(personalization.defaultHomeView);
+          }
         }
         setSyncError(null);
         return true;
@@ -295,23 +308,46 @@ export default function App() {
   }
 
   useEffect(() => {
-    applyThemeToDocument(personalization);
+    let mounted = true;
+    void loadCustomBackgroundImage().then((stored) => {
+      if (mounted && stored) {
+        setCustomBgImage(stored);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    applyThemeToDocument(personalization, Boolean(customBgImage));
     savePersonalization(personalization);
-  }, [personalization]);
+  }, [personalization, customBgImage]);
 
   function handleUpdatePersonalization(patch: Partial<PersonalizationSettings>) {
     setPersonalization((prev) => ({ ...prev, ...patch }));
   }
 
   function handleResetPersonalization() {
-    const defaults: PersonalizationSettings = {
-      themeId: 'light',
-      showBackdropPattern: true,
-      compactDensity: false,
-      defaultHomeView: 'command',
-      customNickname: '',
-    };
-    setPersonalization(defaults);
+    setPersonalization(DEFAULT_PERSONALIZATION_SETTINGS);
+    setCustomBgImage(null);
+    void clearCustomBackgroundImage();
+  }
+
+  async function handleUploadBackgroundImage(file: File) {
+    const saved = await processAndSaveBackgroundImage(file);
+    setCustomBgImage(saved);
+  }
+
+  async function handleClearBackgroundImage() {
+    setCustomBgImage(null);
+    await clearCustomBackgroundImage();
+  }
+
+  function handleClearLocalDone() {
+    const empty = new Set<string>();
+    setLocalDoneIds(empty);
+    saveLocalDoneIds(empty);
   }
 
   function handleToggleLocalDone(assignmentId: string) {
@@ -433,8 +469,47 @@ export default function App() {
     }).length;
   }, [workspace, localDoneIds]);
 
+  const activeThemeDef = THEMES.find((t) => t.id === personalization.themeId) ?? THEMES[0];
+  const effectiveSurfaceForScrim =
+    personalization.customPalette?.surface ??
+    personalization.customPalette?.bg ??
+    activeThemeDef.preview.surface;
+  const isBackdropDark = isHexDark(effectiveSurfaceForScrim);
+  const backdropScrimColor = isBackdropDark
+    ? `rgba(6, 10, 20, ${personalization.backgroundOverlayOpacity / 100})`
+    : `rgba(255, 255, 255, ${personalization.backgroundOverlayOpacity / 100})`;
+
   return (
-    <div className="min-h-screen tarp-canvas-bg flex flex-col">
+    <div className="min-h-screen tarp-canvas-bg flex flex-col relative">
+      {customBgImage && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 pointer-events-none z-0 overflow-hidden"
+        >
+          <div
+            className="absolute -inset-6"
+            style={{
+              backgroundImage: `url(${customBgImage.dataUrl})`,
+              backgroundSize:
+                personalization.backgroundImageFit === 'tile'
+                  ? '280px'
+                  : personalization.backgroundImageFit,
+              backgroundPosition: 'center',
+              backgroundRepeat:
+                personalization.backgroundImageFit === 'tile' ? 'repeat' : 'no-repeat',
+              filter:
+                personalization.backgroundBlurPx > 0
+                  ? `blur(${personalization.backgroundBlurPx}px)`
+                  : undefined,
+            }}
+          />
+          <div
+            className="absolute inset-0"
+            style={{ backgroundColor: backdropScrimColor }}
+          />
+        </div>
+      )}
+
       <TopBar
         connected={Boolean(workspace)}
         activeView={activeView}
@@ -443,7 +518,7 @@ export default function App() {
           if (workspace) {
             void syncFromCanvas();
           } else {
-            if (activeView === 'personalize' || activeView === 'tutor') {
+            if (activeView === 'personalize' || activeView === 'tutor' || activeView === 'settings') {
               setActiveView('command');
             }
             requestAnimationFrame(() => {
@@ -461,7 +536,7 @@ export default function App() {
       />
 
       {initializing ? (
-        <main className="max-w-[960px] w-full mx-auto px-4 sm:px-6 py-8 space-y-4">
+        <main className="relative z-10 max-w-[960px] w-full mx-auto px-4 sm:px-6 py-8 space-y-4">
           <div className="h-10 w-64 bg-[var(--tarp-surface-strong)] rounded-lg animate-pulse" />
           <div className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl divide-y divide-[var(--tarp-border-subtle)]">
             {[1, 2, 3, 4].map((row) => (
@@ -480,33 +555,63 @@ export default function App() {
         </main>
       ) : !workspace ? (
         activeView === 'personalize' ? (
-          <main className="flex-1 min-w-0">
+          <main className="relative z-10 flex-1 min-w-0">
             <PersonalizationView
               settings={personalization}
               onUpdateSettings={handleUpdatePersonalization}
               onResetDefaults={handleResetPersonalization}
+              backgroundImage={customBgImage}
+              onUploadBackgroundImage={handleUploadBackgroundImage}
+              onClearBackgroundImage={handleClearBackgroundImage}
             />
           </main>
         ) : activeView === 'tutor' ? (
-          <main className="flex-1 min-w-0">
+          <main className="relative z-10 flex-1 min-w-0">
             <AiTutorView
               courses={[]}
               assignments={[]}
               selectedAssignmentId={null}
               onSelectAssignmentId={() => {}}
               connected={false}
+              defaultEngine={personalization.tutorEngine}
+              defaultModelSize={personalization.tutorModelSize}
+              defaultMode={personalization.tutorHelpMode}
+            />
+          </main>
+        ) : activeView === 'settings' ? (
+          <main className="relative z-10 flex-1 min-w-0">
+            <SettingsView
+              workspace={null}
+              settings={personalization}
+              onUpdateSettings={handleUpdatePersonalization}
+              onResetDefaults={handleResetPersonalization}
+              onConnectCanvas={(payload) =>
+                performConnect(payload, { silent: false, stayOnCurrentView: true })
+              }
+              isConnecting={isConnecting}
+              connectError={connectError}
+              onSyncCanvas={() => void syncFromCanvas()}
+              isSyncing={isSyncing}
+              onLogout={() => void handleLogout()}
+              isLoggingOut={isLoggingOut}
+              localDoneCount={localDoneIds.size}
+              onClearLocalDone={handleClearLocalDone}
+              onClearSavedDeviceVault={clearEncryptedCredentials}
+              onOpenPersonalize={() => setActiveView('personalize')}
             />
           </main>
         ) : (
-          <ConnectCanvasView
-            onConnect={handleConnect}
-            isConnecting={isConnecting}
-            errorMessage={connectError}
-            noticeMessage={logoutNotice}
-          />
+          <div className="relative z-10 flex-1 flex flex-col">
+            <ConnectCanvasView
+              onConnect={handleConnect}
+              isConnecting={isConnecting}
+              errorMessage={connectError}
+              noticeMessage={logoutNotice}
+            />
+          </div>
         )
       ) : (
-        <div className="flex-1 flex max-w-[1440px] w-full mx-auto">
+        <div className="relative z-10 flex-1 flex max-w-[1440px] w-full mx-auto">
           <CourseSidebar
             courses={workspace.courses}
             selectedCourseId={selectedCourseId}
@@ -616,6 +721,9 @@ export default function App() {
                 settings={personalization}
                 onUpdateSettings={handleUpdatePersonalization}
                 onResetDefaults={handleResetPersonalization}
+                backgroundImage={customBgImage}
+                onUploadBackgroundImage={handleUploadBackgroundImage}
+                onClearBackgroundImage={handleClearBackgroundImage}
               />
             )}
 
@@ -731,6 +839,31 @@ export default function App() {
                 selectedAssignmentId={tutorAssignmentId}
                 onSelectAssignmentId={setTutorAssignmentId}
                 connected
+                defaultEngine={personalization.tutorEngine}
+                defaultModelSize={personalization.tutorModelSize}
+                defaultMode={personalization.tutorHelpMode}
+              />
+            )}
+
+            {activeView === 'settings' && (
+              <SettingsView
+                workspace={workspace}
+                settings={personalization}
+                onUpdateSettings={handleUpdatePersonalization}
+                onResetDefaults={handleResetPersonalization}
+                onConnectCanvas={(payload) =>
+                  performConnect(payload, { silent: false, stayOnCurrentView: true })
+                }
+                isConnecting={isConnecting}
+                connectError={connectError}
+                onSyncCanvas={() => void syncFromCanvas()}
+                isSyncing={isSyncing}
+                onLogout={() => void handleLogout()}
+                isLoggingOut={isLoggingOut}
+                localDoneCount={localDoneIds.size}
+                onClearLocalDone={handleClearLocalDone}
+                onClearSavedDeviceVault={clearEncryptedCredentials}
+                onOpenPersonalize={() => setActiveView('personalize')}
               />
             )}
           </main>
