@@ -1,12 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { ExternalLink, BookOpen, ArrowRight, Mail, Pencil, Check, X } from 'lucide-react';
-import type { CanvasAssignment, CanvasCourse } from '../shared/types.ts';
-import { formatShortDueDate } from '../utils/dateBuckets.ts';
+import type { CanvasAssignment, CanvasCourse, CblSheetsResponse } from '../shared/types.ts';
+import { formatDueCountdown, formatDueLabel } from '../utils/dateBuckets.ts';
+import { estimateAssignmentTime } from '../utils/assignmentTimeEstimate.ts';
+import { computeCourseGradeInfo } from '../utils/gradeMetrics.ts';
+import { useNowTick } from '../hooks/useNowTick.ts';
 import { isValidEmailAddress, type TeacherContact } from '../utils/teacherContacts.ts';
 
 interface CourseGridViewProps {
   courses: CanvasCourse[];
   assignments: CanvasAssignment[];
+  cblData?: CblSheetsResponse | null;
   localDoneIds: Set<string>;
   teacherContacts: Record<string, TeacherContact>;
   onSaveTeacherContact: (courseId: string, contact: TeacherContact) => void;
@@ -70,13 +74,15 @@ function CourseBannerPattern({ index }: { index: number }) {
 export function CourseGridView({
   courses,
   assignments,
+  cblData = null,
   localDoneIds,
   teacherContacts,
   onSaveTeacherContact,
   onSelectCourseWork,
   onOpenAssignment,
 }: CourseGridViewProps) {
-  const nowMs = Date.now();
+  const now = useNowTick();
+  const nowMs = now.getTime();
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [draftTeacherName, setDraftTeacherName] = useState('');
   const [draftTeacherEmail, setDraftTeacherEmail] = useState('');
@@ -146,8 +152,8 @@ export function CourseGridView({
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
         {courses.map((course) => {
-          const courseItems = assignments.filter((a) => {
-            if (a.courseId !== course.id) return false;
+          const allCourseItems = assignments.filter((a) => a.courseId === course.id);
+          const courseItems = allCourseItems.filter((a) => {
             const isDone =
               a.status === 'submitted' || a.status === 'graded' || localDoneIds.has(a.id);
             return !isDone;
@@ -164,6 +170,8 @@ export function CourseGridView({
           const missingCount = courseItems.filter((a) => a.status === 'missing').length;
           const pastDueCount = courseItems.filter((a) => a.status === 'past_due').length;
 
+          const cblSheet = cblData?.courses.find((c) => c.courseId === course.id);
+          const gradeInfo = computeCourseGradeInfo(course, allCourseItems, cblSheet);
           const contact = teacherContacts[course.id];
           const isEditing = editingCourseId === course.id;
 
@@ -226,22 +234,38 @@ export function CourseGridView({
                     </p>
                   ) : (
                     <ul className="space-y-2">
-                      {upcomingItems.map((item) => (
-                        <li key={item.id}>
-                          <button
-                            type="button"
-                            onClick={() => onOpenAssignment(item)}
-                            className="w-full text-left group rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tarp-accent)]"
-                          >
-                            <p className="text-xs font-mono tabular-nums text-[var(--tarp-text-muted)]">
-                              {formatShortDueDate(item.dueAt)}
-                            </p>
-                            <p className="text-sm font-medium text-[var(--tarp-text)] truncate group-hover:text-[var(--tarp-accent-text)] group-hover:underline">
-                              {item.title}
-                            </p>
-                          </button>
-                        </li>
-                      ))}
+                      {upcomingItems.map((item) => {
+                        const countdown = formatDueCountdown(item.dueAt, now);
+                        const exactDue = formatDueLabel(item.dueAt, now);
+                        const estimate = estimateAssignmentTime(item);
+                        return (
+                          <li key={item.id}>
+                            <button
+                              type="button"
+                              onClick={() => onOpenAssignment(item)}
+                              title={exactDue}
+                              className="w-full text-left group rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tarp-accent)]"
+                            >
+                              <p className="text-xs font-mono tabular-nums text-[var(--tarp-text-muted)] truncate">
+                                <span
+                                  className={
+                                    countdown.isOverdue
+                                      ? 'text-red-700 dark:text-red-400 font-semibold'
+                                      : undefined
+                                  }
+                                >
+                                  {countdown.text}
+                                </span>
+                                <span aria-hidden="true"> · </span>
+                                <span>{estimate.label}</span>
+                              </p>
+                              <p className="text-sm font-medium text-[var(--tarp-text)] truncate group-hover:text-[var(--tarp-accent-text)] group-hover:underline">
+                                {item.title}
+                              </p>
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
@@ -345,8 +369,8 @@ export function CourseGridView({
               {/* Footer Actions */}
               <div className="px-4 py-3 border-t border-[var(--tarp-border-subtle)] flex items-center justify-between gap-3 bg-[var(--tarp-surface-muted)]">
                 <div className="text-xs text-[var(--tarp-text-muted)] tabular-nums truncate">
-                  {course.currentScore !== null && course.currentScore !== undefined
-                    ? `Grade: ${course.currentScore}%${course.currentGrade ? ` (${course.currentGrade})` : ''}`
+                  {gradeInfo.percent !== null
+                    ? `Grade: ${gradeInfo.percent}%${gradeInfo.letter ? ` (${gradeInfo.letter})` : ''}`
                     : `${courseItems.length} open`}
                 </div>
 
@@ -368,7 +392,7 @@ export function CourseGridView({
                     onClick={() => onSelectCourseWork(course.id)}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--tarp-accent-text)] hover:underline"
                   >
-                    <span>View work</span>
+                    <span>Open class</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>

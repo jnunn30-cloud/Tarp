@@ -20,12 +20,12 @@ import {
 } from './server/canvasService.ts';
 import { validateCanvasBaseUrl, validateCanvasIcsUrl } from './server/urlGuard.ts';
 import {
-  getGeminiTutorStatus,
-  streamGeminiTutorReply,
+  getCohereTutorStatus,
+  streamCohereTutorReply,
   type TutorAssignmentContext,
   type TutorHelpMode,
   type TutorHistoryTurn,
-} from './server/geminiTutorService.ts';
+} from './server/cohereTutorService.ts';
 import {
   extractWorkFromFileBuffer,
   extractWorkFromGoogleUrl,
@@ -417,13 +417,17 @@ app.post('/api/canvas/submit', verifyRequestOrigin, async (req: Request, res: Re
   }
 });
 
-const VALID_GEMINI_MODES = new Set<TutorHelpMode>(['guide', 'explain', 'quiz', 'review']);
+const VALID_TUTOR_MODES = new Set<TutorHelpMode>(['guide', 'explain', 'quiz', 'review']);
 
-app.get('/api/tutor/gemini/status', (_req: Request, res: Response) => {
-  res.json(getGeminiTutorStatus());
-});
-
-app.post('/api/tutor/gemini/chat', verifyRequestOrigin, async (req: Request, res: Response) => {
+function parseTutorChatPayload(
+  req: Request,
+  res: Response
+): {
+  mode: TutorHelpMode;
+  message: string;
+  history: TutorHistoryTurn[];
+  context?: TutorAssignmentContext;
+} | null {
   const body = (req.body ?? {}) as {
     mode?: unknown;
     message?: unknown;
@@ -434,15 +438,15 @@ app.post('/api/tutor/gemini/chat', verifyRequestOrigin, async (req: Request, res
   const rawMessage = typeof body.message === 'string' ? body.message.trim() : '';
   if (!rawMessage) {
     res.status(400).json({ error: 'Enter a question or prompt for Robert.' });
-    return;
+    return null;
   }
   if (rawMessage.length > 4000) {
     res.status(400).json({ error: 'Message is too long (maximum 4,000 characters).' });
-    return;
+    return null;
   }
 
   const mode: TutorHelpMode =
-    typeof body.mode === 'string' && VALID_GEMINI_MODES.has(body.mode as TutorHelpMode)
+    typeof body.mode === 'string' && VALID_TUTOR_MODES.has(body.mode as TutorHelpMode)
       ? (body.mode as TutorHelpMode)
       : 'guide';
 
@@ -484,19 +488,24 @@ app.post('/api/tutor/gemini/chat', verifyRequestOrigin, async (req: Request, res
     }
   }
 
+  return { mode, message: rawMessage, history, context };
+}
+
+async function streamTutorSseResponse(
+  res: Response,
+  providerLabel: string,
+  createIterator: (abortController: AbortController) => AsyncGenerator<string, void, unknown>
+): Promise<void> {
   let clientClosed = false;
+  const upstreamAbort = new AbortController();
   res.on('close', () => {
     if (!res.writableEnded) {
       clientClosed = true;
+      upstreamAbort.abort();
     }
   });
 
-  const iterator = streamGeminiTutorReply({
-    mode,
-    message: rawMessage,
-    history,
-    context,
-  });
+  const iterator = createIterator(upstreamAbort);
 
   try {
     const firstStep = await iterator.next();
@@ -540,7 +549,7 @@ app.post('/api/tutor/gemini/chat', verifyRequestOrigin, async (req: Request, res
     const message =
       hasCuratedStatus && anyErr?.message
         ? anyErr.message
-        : 'Unable to get a response from Gemini right now.';
+        : `Unable to get a response from ${providerLabel} right now.`;
 
     if (!res.headersSent) {
       res.status(statusCode).json({ error: message });
@@ -549,6 +558,19 @@ app.post('/api/tutor/gemini/chat', verifyRequestOrigin, async (req: Request, res
       res.end();
     }
   }
+}
+
+app.get('/api/tutor/cohere/status', (_req: Request, res: Response) => {
+  res.json(getCohereTutorStatus());
+});
+
+app.post('/api/tutor/cohere/chat', verifyRequestOrigin, async (req: Request, res: Response) => {
+  const payload = parseTutorChatPayload(req, res);
+  if (!payload) return;
+
+  await streamTutorSseResponse(res, 'Cohere', (abortController) =>
+    streamCohereTutorReply({ ...payload, signal: abortController.signal })
+  );
 });
 
 app.post(

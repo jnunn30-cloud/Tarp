@@ -25,7 +25,13 @@ import type {
   CanvasConnectionMode,
   SubmitAssignmentResult,
 } from '../shared/types.ts';
-import { formatDueLabel, formatSubmissionType } from '../utils/dateBuckets.ts';
+import {
+  formatDueCountdown,
+  formatDueLabel,
+  formatSubmissionType,
+} from '../utils/dateBuckets.ts';
+import { estimateAssignmentTime } from '../utils/assignmentTimeEstimate.ts';
+import { useNowTick } from '../hooks/useNowTick.ts';
 import type { TeacherContact } from '../utils/teacherContacts.ts';
 
 type DirectSubmissionType =
@@ -96,6 +102,7 @@ export function AssignmentDrawer({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const yourWorkRef = useRef<HTMLElement | null>(null);
+  const now = useNowTick();
 
   useEffect(() => {
     if (!assignment) return;
@@ -306,26 +313,49 @@ export function AssignmentDrawer({
               {assignment.title}
             </h2>
 
-            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--tarp-text-muted)]">
-              <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-                <Calendar className="w-4 h-4" />
-                <span>{formatDueLabel(assignment.dueAt)}</span>
-              </span>
-
-              {assignment.pointsPossible !== null && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1.5 tabular-nums">
-                    <Award className="w-4 h-4" />
+            {(() => {
+              const countdown = formatDueCountdown(assignment.dueAt, now);
+              const exactDue = formatDueLabel(assignment.dueAt, now);
+              const estimate = estimateAssignmentTime(assignment);
+              return (
+                <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-[var(--tarp-text-muted)]">
+                  <span
+                    title={exactDue}
+                    className={`inline-flex items-center gap-1.5 font-mono tabular-nums ${
+                      countdown.isOverdue && !isCompleted
+                        ? 'text-red-700 dark:text-red-400 font-semibold'
+                        : 'text-[var(--tarp-text-secondary)]'
+                    }`}
+                  >
+                    <Calendar className="w-4 h-4 shrink-0" />
                     <span>
-                      {assignment.score !== null
-                        ? `${assignment.score} / ${assignment.pointsPossible} pts`
-                        : `${assignment.pointsPossible} pts possible`}
+                      {countdown.text}
+                      {assignment.dueAt ? ` (${exactDue})` : ''}
                     </span>
                   </span>
-                </>
-              )}
-            </div>
+
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                    <Clock className="w-4 h-4 shrink-0" />
+                    <span>{estimate.label} est.</span>
+                  </span>
+
+                  {assignment.pointsPossible !== null && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1.5 tabular-nums">
+                        <Award className="w-4 h-4 shrink-0" />
+                        <span>
+                          {assignment.score !== null
+                            ? `${assignment.score} / ${assignment.pointsPossible} pts`
+                            : `${assignment.pointsPossible} pts possible`}
+                        </span>
+                      </span>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Status Row */}

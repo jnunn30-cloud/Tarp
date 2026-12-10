@@ -11,12 +11,13 @@ export type DefaultStartView =
   | 'command'
   | 'upcoming'
   | 'classes'
+  | 'notifications'
   | 'calendar'
   | 'summary'
   | 'cbl'
   | 'tutor';
 
-export type DefaultTutorEngine = 'local' | 'gemini';
+export type DefaultTutorEngine = 'local' | 'cohere';
 export type DefaultTutorModelSize = 'fast' | 'balanced';
 export type DefaultTutorMode = 'guide' | 'explain' | 'quiz' | 'review';
 export type BackgroundImageFit = 'cover' | 'contain' | 'tile';
@@ -242,7 +243,7 @@ export const DEFAULT_PERSONALIZATION_SETTINGS: PersonalizationSettings = {
   compactDensity: false,
   defaultHomeView: 'command',
   customNickname: '',
-  tutorEngine: 'gemini',
+  tutorEngine: 'cohere',
   tutorModelSize: 'fast',
   tutorHelpMode: 'guide',
   customPalette: null,
@@ -258,6 +259,7 @@ const VALID_START_VIEWS = new Set<string>([
   'command',
   'upcoming',
   'classes',
+  'notifications',
   'calendar',
   'summary',
   'cbl',
@@ -338,7 +340,7 @@ export function loadPersonalization(): PersonalizationSettings {
       customNickname:
         typeof parsed.customNickname === 'string' ? parsed.customNickname.slice(0, 40) : '',
       tutorEngine:
-        parsed.tutorEngine === 'gemini' || parsed.tutorEngine === 'local'
+        parsed.tutorEngine === 'cohere' || parsed.tutorEngine === 'local'
           ? parsed.tutorEngine
           : DEFAULT_PERSONALIZATION_SETTINGS.tutorEngine,
       tutorModelSize:

@@ -42,6 +42,7 @@ export interface CanvasAssignment {
   isMissing: boolean;
   isExcused: boolean;
   submittedAt: string | null;
+  gradedAt?: string | null;
   submissionTypes: string[];
   allowedExtensions?: string[];
   lockedForUser?: boolean;

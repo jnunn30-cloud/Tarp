@@ -180,6 +180,7 @@ interface RawUserEnrollment {
 interface RawCanvasSubmission {
   workflow_state?: string;
   submitted_at?: string | null;
+  graded_at?: string | null;
   score?: number | null;
   grade?: string | null;
   late?: boolean;
@@ -365,6 +366,7 @@ export async function fetchCanvasTokenData(
         isMissing: status === 'missing',
         isExcused: Boolean(sub?.excused),
         submittedAt: sub?.submitted_at ?? null,
+        gradedAt: sub?.graded_at ?? null,
         submissionTypes: Array.isArray(raw.submission_types) ? raw.submission_types : [],
         allowedExtensions: Array.isArray(raw.allowed_extensions) ? raw.allowed_extensions : undefined,
         lockedForUser: Boolean(raw.locked_for_user),

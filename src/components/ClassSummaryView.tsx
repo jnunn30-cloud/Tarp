@@ -13,7 +13,13 @@ import type {
   CanvasCourse,
   CblSheetsResponse,
 } from '../shared/types.ts';
-import { formatDueLabel, formatSubmissionType } from '../utils/dateBuckets.ts';
+import {
+  formatDueCountdown,
+  formatDueLabel,
+  formatSubmissionType,
+} from '../utils/dateBuckets.ts';
+import { estimateAssignmentTime } from '../utils/assignmentTimeEstimate.ts';
+import { useNowTick } from '../hooks/useNowTick.ts';
 import { computeCourseGradeInfo, type CourseGradeInfo } from '../utils/gradeMetrics.ts';
 
 interface ClassSummaryViewProps {
@@ -25,6 +31,7 @@ interface ClassSummaryViewProps {
   onOpenAssignment: (assignment: CanvasAssignment) => void;
   onOpenTurnIn: (assignment: CanvasAssignment) => void;
   onOpenCblForCourse: (courseId: string) => void;
+  onOpenCourse?: (courseId: string) => void;
   onSwitchAccount: () => void;
 }
 
@@ -51,6 +58,7 @@ export function ClassSummaryView({
   onOpenAssignment,
   onOpenTurnIn,
   onOpenCblForCourse,
+  onOpenCourse,
   onSwitchAccount,
 }: ClassSummaryViewProps) {
   const [gradeThreshold, setGradeThreshold] = useState<number>(80);
@@ -237,7 +245,7 @@ export function ClassSummaryView({
     });
   }
 
-  const now = new Date();
+  const now = useNowTick();
 
   return (
     <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-6 space-y-6">
@@ -526,9 +534,19 @@ export function ClassSummaryView({
                     />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-baseline gap-2.5">
-                        <h2 className="font-display text-base font-bold text-[var(--tarp-text)] truncate">
-                          {course.name}
-                        </h2>
+                        {onOpenCourse ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenCourse(course.id)}
+                            className="font-display text-base font-bold text-[var(--tarp-text)] hover:text-[var(--tarp-accent-text)] hover:underline truncate text-left"
+                          >
+                            {course.name}
+                          </button>
+                        ) : (
+                          <h2 className="font-display text-base font-bold text-[var(--tarp-text)] truncate">
+                            {course.name}
+                          </h2>
+                        )}
                         <span
                           className={`text-sm font-mono font-semibold tabular-nums ${
                             gradeInfo.percent === null
@@ -561,7 +579,17 @@ export function ClassSummaryView({
                   </div>
 
                   {/* Dropdown Menu Toggle Button */}
-                  <div className="flex items-center gap-2.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    {onOpenCourse && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenCourse(course.id)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--tarp-accent-text)] hover:bg-[var(--tarp-accent-soft)] transition-colors whitespace-nowrap"
+                      >
+                        Open class
+                      </button>
+                    )}
+
                     {summary.developingOutcomesCount > 0 && (
                       <button
                         type="button"
@@ -666,6 +694,9 @@ export function ClassSummaryView({
                             .filter((t) => t !== 'none')
                             .slice(0, 1)
                             .map(formatSubmissionType)[0];
+                          const countdown = formatDueCountdown(item.dueAt, now);
+                          const exactDue = formatDueLabel(item.dueAt, now);
+                          const estimate = estimateAssignmentTime(item);
 
                           return (
                             <li
@@ -688,9 +719,14 @@ export function ClassSummaryView({
                                   </span>
                                 </div>
                                 <div className="pl-6 flex flex-wrap items-center gap-1.5 text-xs text-[var(--tarp-text-muted)] mt-0.5">
-                                  <span className="font-mono tabular-nums text-red-700 dark:text-red-400 font-medium">
-                                    {formatDueLabel(item.dueAt, now)}
+                                  <span
+                                    title={exactDue}
+                                    className="font-mono tabular-nums text-red-700 dark:text-red-400 font-medium"
+                                  >
+                                    {countdown.text}
                                   </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums">{estimate.label} est.</span>
                                   {item.pointsPossible !== null && (
                                     <>
                                       <span aria-hidden="true">·</span>

@@ -14,12 +14,15 @@ import {
 } from 'lucide-react';
 import type { CanvasAssignment, CanvasConnectionMode, CanvasCourse } from '../shared/types.ts';
 import {
+  formatDueCountdown,
   formatDueLabel,
   formatSubmissionType,
   groupAssignedUpcoming,
   groupMissingWork,
   type AssignmentBucket,
 } from '../utils/dateBuckets.ts';
+import { estimateAssignmentTime } from '../utils/assignmentTimeEstimate.ts';
+import { useNowTick } from '../hooks/useNowTick.ts';
 
 export type TodoStatusTab = 'assigned' | 'past_due' | 'missing' | 'done';
 
@@ -125,7 +128,7 @@ export function UpcomingStreamView({
     }));
   }
 
-  const now = new Date();
+  const now = useNowTick();
   const visibleBuckets = buckets.filter((b) => b.items.length > 0);
 
   return (
@@ -345,6 +348,10 @@ export function UpcomingStreamView({
                           (t === 'discussion_topic' && Boolean(item.discussionTopicId))
                       );
 
+                    const countdown = formatDueCountdown(item.dueAt, now);
+                    const exactDue = formatDueLabel(item.dueAt, now);
+                    const estimate = estimateAssignmentTime(item);
+
                     return (
                       <li
                         key={item.id}
@@ -391,6 +398,10 @@ export function UpcomingStreamView({
                             <span className="truncate font-medium text-[var(--tarp-text-secondary)]">
                               {item.courseName}
                             </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums shrink-0">
+                              {estimate.label} est.
+                            </span>
                             {item.pointsPossible !== null && (
                               <>
                                 <span aria-hidden="true">·</span>
@@ -412,19 +423,19 @@ export function UpcomingStreamView({
                           </div>
                         </button>
 
-                        {/* Right Side: Due Timestamp + Semantic Status Text + Turn In */}
+                        {/* Right Side: Due Countdown + Semantic Status Text + Turn In */}
                         <div className="flex items-center gap-2.5 shrink-0">
-                          <div className="text-right">
+                          <div className="text-right" title={exactDue}>
                             <p
                               className={`text-xs font-mono tabular-nums ${
-                                item.status === 'missing' && !isCompleted
+                                (item.status === 'missing' || countdown.isOverdue) && !isCompleted
                                   ? 'text-red-700 dark:text-red-400 font-semibold'
                                   : (item.status === 'past_due' && !isCompleted) || isUrgent
                                     ? 'text-amber-700 dark:text-amber-400 font-semibold'
                                     : 'text-[var(--tarp-text-muted)]'
                               }`}
                             >
-                              {formatDueLabel(item.dueAt, now)}
+                              {countdown.text}
                             </p>
                             <p className="text-xs mt-0.5 flex items-center justify-end gap-1">
                               {item.status === 'graded' ? (

@@ -12,6 +12,8 @@ import { ConnectCanvasView } from './components/ConnectCanvasView.tsx';
 import { CourseSidebar } from './components/CourseSidebar.tsx';
 import { UpcomingStreamView, type TodoStatusTab } from './components/UpcomingStreamView.tsx';
 import { CourseGridView } from './components/CourseGridView.tsx';
+import { CourseDetailView } from './components/CourseDetailView.tsx';
+import { NotificationsView } from './components/NotificationsView.tsx';
 import { WeekCalendarView } from './components/WeekCalendarView.tsx';
 import { CblSheetsView } from './components/CblSheetsView.tsx';
 import { ClassSummaryView } from './components/ClassSummaryView.tsx';
@@ -50,11 +52,23 @@ import {
   type TeacherContact,
 } from './utils/teacherContacts.ts';
 import {
+  fetchTeacherGmailMessages,
   initGmailAuth,
   signInWithGoogleForGmail,
   signOutGmail,
   type GmailAuthState,
+  type TeacherGmailMessage,
 } from './utils/gmailClient.ts';
+import {
+  clearNotificationStorage,
+  loadDismissedNotificationIds,
+  loadGradedEvents,
+  loadReadNotificationIds,
+  reconcileGradedNotifications,
+  saveDismissedNotificationIds,
+  saveReadNotificationIds,
+  type GradedAssignmentEvent,
+} from './utils/notificationsStore.ts';
 
 const LOCAL_DONE_STORAGE_KEY = 'coursestream_local_done_ids_v1';
 
@@ -118,6 +132,20 @@ export default function App() {
   const [isSigningInGmail, setIsSigningInGmail] = useState(false);
   const [gmailAuthError, setGmailAuthError] = useState<string | null>(null);
   const [extensionAssignment, setExtensionAssignment] = useState<CanvasAssignment | null>(null);
+
+  const [gradedEvents, setGradedEvents] = useState<GradedAssignmentEvent[]>(() =>
+    loadGradedEvents()
+  );
+  const [teacherEmails, setTeacherEmails] = useState<TeacherGmailMessage[]>([]);
+  const [readNotificationIds, setReadNotificationIds] = useState<Set<string>>(() =>
+    loadReadNotificationIds()
+  );
+  const [dismissedNotificationIds, setDismissedNotificationIds] = useState<Set<string>>(() =>
+    loadDismissedNotificationIds()
+  );
+  const [isCheckingNotifications, setIsCheckingNotifications] = useState(false);
+  const [notificationsCheckedAt, setNotificationsCheckedAt] = useState<string | null>(null);
+  const [gmailNotifError, setGmailNotifError] = useState<string | null>(null);
 
   // Kept in React memory only (never localStorage) as bearer fallback for cookie-restricted iframes
   const sessionTokenRef = useRef<string | null>(null);
@@ -227,40 +255,59 @@ export default function App() {
     }
   }, [authHeaders]);
 
-  const syncFromCanvas = useCallback(async () => {
-    setIsSyncing(true);
-    setSyncError(null);
-    try {
-      const res = await fetch('/api/canvas/sync', {
-        method: 'GET',
-        headers: authHeaders(),
-        credentials: 'include',
-      });
-      const json = (await res.json()) as { data?: CanvasWorkspaceData; error?: string };
-      if (!res.ok || !json.data) {
-        if (res.status === 401) {
-          const saved = await loadEncryptedCredentials();
-          if (saved) {
-            const restored = await performConnect({ ...saved, remember: true }, { silent: true });
-            if (restored) return;
+  const syncFromCanvas = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (!silent) {
+        setIsSyncing(true);
+        setSyncError(null);
+      }
+      try {
+        const res = await fetch('/api/canvas/sync', {
+          method: 'GET',
+          headers: authHeaders(),
+          credentials: 'include',
+        });
+        const json = (await res.json()) as { data?: CanvasWorkspaceData; error?: string };
+        if (!res.ok || !json.data) {
+          if (res.status === 401) {
+            const saved = await loadEncryptedCredentials();
+            if (saved) {
+              const restored = await performConnect({ ...saved, remember: true }, { silent: true });
+              if (restored) return;
+            }
+            if (!silent) {
+              setWorkspace(null);
+            }
+            return;
           }
-          setWorkspace(null);
-          return;
+          throw new Error(json.error || 'Could not sync with Canvas.');
         }
-        throw new Error(json.error || 'Could not sync with Canvas.');
-      }
-      setWorkspace(json.data);
-      if (activeView === 'cbl' || activeView === 'command' || activeView === 'summary') {
-        if (json.data.mode === 'token') {
-          void fetchCblData();
+        setWorkspace(json.data);
+        if (
+          !silent &&
+          (activeView === 'cbl' ||
+            activeView === 'command' ||
+            activeView === 'summary' ||
+            activeView === 'course' ||
+            activeView === 'classes')
+        ) {
+          if (json.data.mode === 'token') {
+            void fetchCblData();
+          }
+        }
+      } catch (err) {
+        if (!silent) {
+          setSyncError(err instanceof Error ? err.message : 'Failed to sync with Canvas.');
+        }
+      } finally {
+        if (!silent) {
+          setIsSyncing(false);
         }
       }
-    } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Failed to sync with Canvas.');
-    } finally {
-      setIsSyncing(false);
-    }
-  }, [authHeaders, performConnect, activeView, fetchCblData]);
+    },
+    [authHeaders, performConnect, activeView, fetchCblData]
+  );
 
   useEffect(() => {
     let active = true;
@@ -327,6 +374,13 @@ export default function App() {
       setShowSwitchModal(false);
       setActiveView('command');
       setStatusTab('assigned');
+      clearNotificationStorage();
+      setGradedEvents([]);
+      setTeacherEmails([]);
+      setReadNotificationIds(new Set());
+      setDismissedNotificationIds(new Set());
+      setNotificationsCheckedAt(null);
+      setGmailNotifError(null);
       setSyncError(null);
       setConnectError(null);
       setLogoutNotice('You have been logged out and your saved Canvas credentials on this device were cleared.');
@@ -377,6 +431,7 @@ export default function App() {
   async function handleSignInGmail() {
     setIsSigningInGmail(true);
     setGmailAuthError(null);
+    setGmailNotifError(null);
     try {
       const state = await signInWithGoogleForGmail();
       setGmailAuth(state);
@@ -391,8 +446,107 @@ export default function App() {
 
   async function handleSignOutGmail() {
     setGmailAuthError(null);
+    setGmailNotifError(null);
+    setTeacherEmails([]);
     await signOutGmail();
     setGmailAuth({ signedIn: false, email: null, displayName: null });
+  }
+
+  useEffect(() => {
+    if (!workspace) return;
+    if (workspace.mode === 'token') {
+      const updated = reconcileGradedNotifications(workspace.assignments);
+      setGradedEvents(updated);
+    } else {
+      setGradedEvents([]);
+    }
+    setNotificationsCheckedAt(workspace.syncedAt);
+  }, [workspace]);
+
+  const checkTeacherEmails = useCallback(async () => {
+    if (!workspace || !gmailAuth.signedIn) {
+      setTeacherEmails([]);
+      return;
+    }
+    try {
+      const messages = await fetchTeacherGmailMessages({
+        courses: workspace.courses,
+        teacherContacts,
+        userEmail: gmailAuth.email,
+      });
+      setTeacherEmails(messages);
+      setGmailNotifError(null);
+      setNotificationsCheckedAt(new Date().toISOString());
+    } catch (err) {
+      setGmailNotifError(
+        err instanceof Error ? err.message : 'Could not check Gmail for teacher emails.'
+      );
+    }
+  }, [workspace, gmailAuth.signedIn, gmailAuth.email, teacherContacts]);
+
+  useEffect(() => {
+    if (workspace && gmailAuth.signedIn) {
+      void checkTeacherEmails();
+    } else if (!gmailAuth.signedIn) {
+      setTeacherEmails([]);
+    }
+  }, [workspace?.syncedAt, gmailAuth.signedIn, checkTeacherEmails]);
+
+  useEffect(() => {
+    if (!workspace) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void syncFromCanvas({ silent: true });
+      if (gmailAuth.signedIn) {
+        void checkTeacherEmails();
+      }
+    }, 180_000);
+    return () => window.clearInterval(interval);
+  }, [workspace, gmailAuth.signedIn, syncFromCanvas, checkTeacherEmails]);
+
+  async function handleCheckNotificationsNow() {
+    setIsCheckingNotifications(true);
+    try {
+      await Promise.all([
+        syncFromCanvas({ silent: true }),
+        gmailAuth.signedIn ? checkTeacherEmails() : Promise.resolve(),
+      ]);
+      setNotificationsCheckedAt(new Date().toISOString());
+    } finally {
+      setIsCheckingNotifications(false);
+    }
+  }
+
+  function handleMarkNotificationRead(id: string) {
+    setReadNotificationIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      saveReadNotificationIds(next);
+      return next;
+    });
+  }
+
+  function handleMarkAllNotificationsRead(ids: string[]) {
+    if (ids.length === 0) return;
+    setReadNotificationIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        next.add(id);
+      }
+      saveReadNotificationIds(next);
+      return next;
+    });
+  }
+
+  function handleDismissNotification(id: string) {
+    setDismissedNotificationIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      saveDismissedNotificationIds(next);
+      return next;
+    });
   }
 
   function handleUpdatePersonalization(patch: Partial<PersonalizationSettings>) {
@@ -468,7 +622,11 @@ export default function App() {
   useEffect(() => {
     if (
       workspace?.mode === 'token' &&
-      (activeView === 'command' || activeView === 'summary' || activeView === 'cbl') &&
+      (activeView === 'command' ||
+        activeView === 'summary' ||
+        activeView === 'cbl' ||
+        activeView === 'course' ||
+        activeView === 'classes') &&
       !cblData &&
       !isCblLoading &&
       !cblError
@@ -484,7 +642,11 @@ export default function App() {
     } else if (view === 'upcoming' && statusTab === 'missing') {
       setStatusTab('assigned');
     } else if (
-      (view === 'cbl' || view === 'summary' || view === 'command') &&
+      (view === 'cbl' ||
+        view === 'summary' ||
+        view === 'command' ||
+        view === 'course' ||
+        view === 'classes') &&
       workspace?.mode === 'token' &&
       !cblData &&
       !isCblLoading
@@ -539,6 +701,27 @@ export default function App() {
       return !isDone && item.status === 'missing';
     }).length;
   }, [workspace, localDoneIds]);
+
+  const unreadNotificationsCount = useMemo(() => {
+    if (!workspace) return 0;
+    let count = 0;
+    for (const ev of gradedEvents) {
+      if (!dismissedNotificationIds.has(ev.id) && !readNotificationIds.has(ev.id)) {
+        count += 1;
+      }
+    }
+    for (const msg of teacherEmails) {
+      const notifId = `email:${msg.id}`;
+      if (
+        !dismissedNotificationIds.has(notifId) &&
+        !readNotificationIds.has(notifId) &&
+        msg.isUnreadInGmail
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [workspace, gradedEvents, teacherEmails, readNotificationIds, dismissedNotificationIds]);
 
   const activeThemeDef = THEMES.find((t) => t.id === personalization.themeId) ?? THEMES[0];
   const effectiveSurfaceForScrim =
@@ -609,6 +792,7 @@ export default function App() {
         isSyncing={isSyncing}
         isLoggingOut={isLoggingOut}
         missingCount={globalMissingCount}
+        unreadNotificationsCount={unreadNotificationsCount}
       />
 
       {initializing ? (
@@ -711,8 +895,10 @@ export default function App() {
             selectedCourseId={selectedCourseId}
             onSelectCourse={(courseId) => {
               setSelectedCourseId(courseId);
-              if (activeView === 'classes') {
-                setActiveView('upcoming');
+              if (courseId) {
+                handleSelectView('course');
+              } else if (activeView === 'course') {
+                handleSelectView('classes');
               }
             }}
             openCountByCourse={openCountByCourse}
@@ -856,15 +1042,115 @@ export default function App() {
               <CourseGridView
                 courses={workspace.courses}
                 assignments={workspace.assignments}
+                cblData={cblData}
                 localDoneIds={localDoneIds}
                 teacherContacts={teacherContacts}
                 onSaveTeacherContact={handleSaveTeacherContact}
                 onSelectCourseWork={(courseId) => {
                   setSelectedCourseId(courseId);
-                  setStatusTab('assigned');
-                  setActiveView('upcoming');
+                  handleSelectView('course');
                 }}
                 onOpenAssignment={setSelectedAssignment}
+              />
+            )}
+
+            {activeView === 'course' &&
+              (() => {
+                const activeCourse =
+                  workspace.courses.find((c) => c.id === selectedCourseId) ??
+                  workspace.courses[0];
+                if (!activeCourse) {
+                  return (
+                    <CourseGridView
+                      courses={workspace.courses}
+                      assignments={workspace.assignments}
+                      cblData={cblData}
+                      localDoneIds={localDoneIds}
+                      teacherContacts={teacherContacts}
+                      onSaveTeacherContact={handleSaveTeacherContact}
+                      onSelectCourseWork={(courseId) => {
+                        setSelectedCourseId(courseId);
+                        handleSelectView('course');
+                      }}
+                      onOpenAssignment={setSelectedAssignment}
+                    />
+                  );
+                }
+                const courseCblSheet = cblData?.courses.find(
+                  (c) => c.courseId === activeCourse.id
+                );
+                return (
+                  <CourseDetailView
+                    course={activeCourse}
+                    courses={workspace.courses}
+                    assignments={workspace.assignments}
+                    cblSheet={courseCblSheet}
+                    connectionMode={workspace.mode}
+                    localDoneIds={localDoneIds}
+                    teacherContact={teacherContacts[activeCourse.id]}
+                    onSaveTeacherContact={handleSaveTeacherContact}
+                    onSelectCourse={(courseId) => {
+                      setSelectedCourseId(courseId);
+                      handleSelectView('course');
+                    }}
+                    onBackToClasses={() => {
+                      setSelectedCourseId(null);
+                      handleSelectView('classes');
+                    }}
+                    onToggleLocalDone={handleToggleLocalDone}
+                    onOpenAssignment={(item) => {
+                      setFocusSubmitSection(false);
+                      setSelectedAssignment(item);
+                    }}
+                    onOpenTurnIn={(item) => {
+                      setFocusSubmitSection(true);
+                      setSelectedAssignment(item);
+                    }}
+                    onAskTutor={(item) => {
+                      setTutorAssignmentId(item.id);
+                      setActiveView('tutor');
+                    }}
+                    onOpenCblSheet={(courseId) => {
+                      setSelectedCourseId(courseId);
+                      handleSelectView('cbl');
+                    }}
+                  />
+                );
+              })()}
+
+            {activeView === 'notifications' && (
+              <NotificationsView
+                connectionMode={workspace.mode}
+                courses={workspace.courses}
+                assignments={workspace.assignments}
+                gradedEvents={gradedEvents}
+                teacherEmails={teacherEmails}
+                readIds={readNotificationIds}
+                dismissedIds={dismissedNotificationIds}
+                onMarkRead={handleMarkNotificationRead}
+                onMarkAllRead={handleMarkAllNotificationsRead}
+                onDismiss={handleDismissNotification}
+                onOpenAssignment={(item) => {
+                  setFocusSubmitSection(false);
+                  setSelectedAssignment(item);
+                }}
+                onOpenCourse={(courseId) => {
+                  setSelectedCourseId(courseId);
+                  handleSelectView('course');
+                }}
+                onCheckNow={handleCheckNotificationsNow}
+                isChecking={isCheckingNotifications}
+                lastCheckedAt={notificationsCheckedAt}
+                gmailAuth={gmailAuth}
+                isSigningInGmail={isSigningInGmail}
+                gmailError={gmailNotifError || gmailAuthError}
+                onSignInGmail={handleSignInGmail}
+                teacherContacts={teacherContacts}
+                onOpenSettings={() => handleSelectView('settings')}
+                onSwitchCanvasAccount={() => {
+                  setConnectError(null);
+                  setShowSwitchModal(true);
+                }}
               />
             )}
 
@@ -901,6 +1187,10 @@ export default function App() {
                   if (workspace.mode === 'token' && !cblData && !isCblLoading) {
                     void fetchCblData();
                   }
+                }}
+                onOpenCourse={(courseId) => {
+                  setSelectedCourseId(courseId);
+                  handleSelectView('course');
                 }}
                 onSwitchAccount={() => {
                   setConnectError(null);

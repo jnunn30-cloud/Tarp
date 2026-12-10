@@ -8,9 +8,9 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: GEMINI_API_KEY
+      - key: COHERE_API_KEY
         sync: false
-      - key: GEMINI_MODEL
-        value: gemini-3.8-flash
+      - key: COHERE_MODEL
+        value: command-a-03-2025
       - key: SESSION_SECRET
         generateValue: true

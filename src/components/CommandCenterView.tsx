@@ -15,7 +15,14 @@ import type {
 } from '../shared/types.ts';
 import type { WorkspaceView } from './TopBar.tsx';
 import type { TodoStatusTab } from './UpcomingStreamView.tsx';
-import { addDays, formatDueLabel, startOfDay } from '../utils/dateBuckets.ts';
+import {
+  addDays,
+  formatDueCountdown,
+  formatDueLabel,
+  startOfDay,
+} from '../utils/dateBuckets.ts';
+import { estimateAssignmentTime } from '../utils/assignmentTimeEstimate.ts';
+import { useNowTick } from '../hooks/useNowTick.ts';
 import { computeCourseGradeInfo } from '../utils/gradeMetrics.ts';
 
 interface CommandCenterViewProps {
@@ -71,7 +78,7 @@ export function CommandCenterView({
   onNavigate,
   onSwitchAccount,
 }: CommandCenterViewProps) {
-  const now = new Date();
+  const now = useNowTick();
   const todayStart = startOfDay(now);
   const tomorrowStart = addDays(todayStart, 1);
   const sevenDaysOut = addDays(todayStart, 8);
@@ -368,6 +375,10 @@ export function CommandCenterView({
                     dueMs >= todayStart.getTime() &&
                     dueMs < tomorrowStart.getTime();
 
+                  const countdown = formatDueCountdown(item.dueAt, now);
+                  const exactDue = formatDueLabel(item.dueAt, now);
+                  const estimate = estimateAssignmentTime(item);
+
                   return (
                     <li
                       key={item.id}
@@ -401,19 +412,24 @@ export function CommandCenterView({
                           {item.title}
                         </p>
                         <p className="text-xs text-[var(--tarp-text-muted)] truncate mt-0.5">
-                          {item.courseName}
+                          <span>{item.courseName}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-mono tabular-nums">{estimate.label}</span>
                         </p>
                       </button>
 
                       <div className="flex items-center gap-2 shrink-0">
                         <span
+                          title={exactDue}
                           className={`text-xs font-mono tabular-nums whitespace-nowrap ${
-                            isDueToday
-                              ? 'text-amber-700 dark:text-amber-400 font-semibold'
-                              : 'text-[var(--tarp-text-muted)]'
+                            countdown.isOverdue
+                              ? 'text-red-700 dark:text-red-400 font-semibold'
+                              : isDueToday
+                                ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                : 'text-[var(--tarp-text-muted)]'
                           }`}
                         >
-                          {formatDueLabel(item.dueAt, now)}
+                          {countdown.text}
                         </span>
 
                         {canTurnInDirectly && (
@@ -461,6 +477,10 @@ export function CommandCenterView({
                         (t === 'discussion_topic' && Boolean(item.discussionTopicId))
                     );
 
+                  const countdown = formatDueCountdown(item.dueAt, now);
+                  const exactDue = formatDueLabel(item.dueAt, now);
+                  const estimate = estimateAssignmentTime(item);
+
                   return (
                     <li
                       key={item.id}
@@ -483,9 +503,14 @@ export function CommandCenterView({
                           <p className="text-xs text-[var(--tarp-text-muted)] truncate mt-0.5">
                             <span>{item.courseName}</span>
                             <span aria-hidden="true"> · </span>
-                            <span className="font-mono tabular-nums text-red-700 dark:text-red-400">
-                              {formatDueLabel(item.dueAt, now)}
+                            <span
+                              title={exactDue}
+                              className="font-mono tabular-nums text-red-700 dark:text-red-400"
+                            >
+                              {countdown.text}
                             </span>
+                            <span aria-hidden="true"> · </span>
+                            <span className="font-mono tabular-nums">{estimate.label}</span>
                           </p>
                         </div>
                       </button>
@@ -535,9 +560,7 @@ export function CommandCenterView({
                     <li key={course.id}>
                       <button
                         type="button"
-                        onClick={() =>
-                          onNavigate('upcoming', { courseId: course.id, statusTab: 'assigned' })
-                        }
+                        onClick={() => onNavigate('course', { courseId: course.id })}
                         className="tarp-row w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--tarp-surface-muted)] transition-colors"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">

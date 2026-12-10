@@ -11,6 +11,7 @@ import {
   X,
   Square,
   Cpu,
+  Bot,
 } from 'lucide-react';
 import type { CanvasAssignment, CanvasCourse } from '../shared/types.ts';
 import { formatDueLabel } from '../utils/dateBuckets.ts';
@@ -249,7 +250,7 @@ export function AiTutorView({
   selectedAssignmentId,
   onSelectAssignmentId,
   connected,
-  defaultEngine = 'gemini',
+  defaultEngine = 'cohere',
   defaultModelSize = 'fast',
   defaultMode = 'guide',
 }: AiTutorViewProps) {
@@ -279,7 +280,7 @@ export function AiTutorView({
     modelMsgId: string;
   } | null>(null);
 
-  const [geminiStatus, setGeminiStatus] = useState<{ configured: boolean; model: string } | null>(
+  const [cohereStatus, setCohereStatus] = useState<{ configured: boolean; model: string } | null>(
     null
   );
   const [localStatus, setLocalStatus] = useState<'idle' | 'loading' | 'ready'>('idle');
@@ -333,20 +334,21 @@ export function AiTutorView({
 
   useEffect(() => {
     let active = true;
-    fetch('/api/tutor/gemini/status', { method: 'GET', credentials: 'include' })
+    fetch('/api/tutor/cohere/status', { method: 'GET', credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { configured?: boolean; model?: string } | null) => {
         if (!active || !data) return;
-        setGeminiStatus({
+        setCohereStatus({
           configured: Boolean(data.configured),
-          model: typeof data.model === 'string' ? data.model : 'gemini-3.8-flash',
+          model: typeof data.model === 'string' ? data.model : 'command-a-03-2025',
         });
       })
       .catch(() => {
         if (active) {
-          setGeminiStatus({ configured: false, model: 'gemini-3.8-flash' });
+          setCohereStatus({ configured: false, model: 'command-a-03-2025' });
         }
       });
+
     return () => {
       active = false;
     };
@@ -477,7 +479,7 @@ export function AiTutorView({
     return worker;
   }
 
-  async function sendMessageWithGemini(
+  async function sendMessageWithCohere(
     trimmed: string,
     modeToUse: TutorHelpMode,
     historySnapshot: Array<{ role: 'user' | 'model'; text: string }>,
@@ -488,7 +490,7 @@ export function AiTutorView({
     abortControllerRef.current = controller;
 
     try {
-      const res = await fetch('/api/tutor/gemini/chat', {
+      const res = await fetch('/api/tutor/cohere/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -514,7 +516,7 @@ export function AiTutorView({
 
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok) {
-        let serverError = 'Unable to get a response from Gemini 3.8 right now.';
+        let serverError = 'Unable to get a response from Cohere right now.';
         if (contentType.includes('application/json')) {
           const payload = (await res.json().catch(() => null)) as { error?: string } | null;
           if (payload?.error) serverError = payload.error;
@@ -572,7 +574,7 @@ export function AiTutorView({
         return;
       }
       const message =
-        err instanceof Error ? err.message : 'Unable to reach Gemini 3.8 on the backend.';
+        err instanceof Error ? err.message : 'Unable to reach Cohere on the backend.';
       setErrorMessage(message);
       setLastFailedPrompt({ text: trimmed, mode: modeToUse, userMsgId, modelMsgId });
       setMessages((prev) => prev.filter((m) => !(m.id === modelMsgId && m.text.trim() === '')));
@@ -623,8 +625,14 @@ export function AiTutorView({
     setDraft('');
     setIsStreaming(true);
 
-    if (activeEngine === 'gemini') {
-      await sendMessageWithGemini(trimmed, modeToUse, historySnapshot, userMsgId, modelMsgId);
+    if (activeEngine === 'cohere') {
+      await sendMessageWithCohere(
+        trimmed,
+        modeToUse,
+        historySnapshot,
+        userMsgId,
+        modelMsgId
+      );
       return;
     }
 
@@ -755,21 +763,21 @@ export function AiTutorView({
             <button
               type="button"
               role="radio"
-              aria-checked={engine === 'gemini'}
+              aria-checked={engine === 'cohere'}
               disabled={isStreaming}
               onClick={() => {
-                setEngine('gemini');
+                setEngine('cohere');
                 setErrorMessage(null);
                 setLastFailedPrompt(null);
               }}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-60 ${
-                engine === 'gemini'
+                engine === 'cohere'
                   ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
                   : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5 shrink-0 text-[var(--tarp-accent-text)]" />
-              <span>Gemini 3.8</span>
+              <Bot className="w-3.5 h-3.5 shrink-0 text-[var(--tarp-accent-text)]" />
+              <span>Cohere</span>
             </button>
           </div>
 
@@ -896,12 +904,12 @@ export function AiTutorView({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--tarp-text-muted)]">
           <span>{activeModeObj.hint}</span>
           <span>
-            {engine === 'gemini'
-              ? geminiStatus === null
-                ? 'Checking Gemini backend...'
-                : geminiStatus.configured
-                  ? 'Powered by Gemini via backend server'
-                  : 'Add GEMINI_API_KEY in your Render Environment Variables to enable Gemini 3.8, or use On-Device AI'
+            {engine === 'cohere'
+              ? cohereStatus === null
+                ? 'Checking Cohere backend...'
+                : cohereStatus.configured
+                  ? `Powered by Cohere (${cohereStatus.model}) via backend server`
+                  : 'Add COHERE_API_KEY in your Render Environment Variables to enable Cohere, or use On-Device AI'
               : localStatus === 'ready' && localDevice
                 ? `Running free on your device (${localDevice.toUpperCase()})`
                 : 'Runs 100% free in your browser — no API keys needed'}
@@ -1024,7 +1032,7 @@ export function AiTutorView({
                 <span>{errorMessage}</span>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                {engine === 'gemini' && (
+                {engine === 'cohere' && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1111,8 +1119,8 @@ export function AiTutorView({
             )}
           </div>
           <p className="text-[11px] text-[var(--tarp-text-muted)]">
-            {engine === 'gemini'
-              ? 'Gemini 3.8 (backend API) · Press Enter to send, Shift+Enter for a new line.'
+            {engine === 'cohere'
+              ? 'Cohere (backend API) · Press Enter to send, Shift+Enter for a new line.'
               : 'Free On-Device Robert (runs locally in your browser) · Press Enter to send, Shift+Enter for a new line.'}
           </p>
         </form>

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  Bot,
   Calendar,
   Check,
   CheckCircle2,
@@ -409,12 +410,12 @@ export function SettingsView({
           <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-medium text-[var(--tarp-text)]">
-                Google account for extension emails
+                Google account for teacher emails &amp; extensions
               </p>
               <p className="text-xs text-[var(--tarp-text-muted)] mt-0.5">
                 {gmailAuth.signedIn
-                  ? `Connected as ${gmailAuth.email}. Tarp always asks for confirmation before sending.`
-                  : 'Sign in with Google to send assignment extension requests directly through Gmail.'}
+                  ? `Connected as ${gmailAuth.email}. Checks for incoming teacher emails and sends extension requests after confirmation.`
+                  : 'Sign in with Google to detect incoming teacher emails in Notifications and send extension requests.'}
               </p>
             </div>
 
@@ -582,13 +583,13 @@ export function SettingsView({
             <div className="min-w-0">
               <p className="text-sm font-medium text-[var(--tarp-text)]">Default AI engine</p>
               <p className="text-xs text-[var(--tarp-text-muted)] mt-0.5">
-                On-Device AI runs locally in your browser; Gemini 3.8 uses your Render backend key.
+                On-Device AI runs locally in your browser; Cohere uses your Render backend key.
               </p>
             </div>
             <div
               role="radiogroup"
               aria-label="Default AI engine"
-              className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--tarp-surface-track)] self-start sm:self-auto shrink-0"
+              className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[var(--tarp-surface-track)] self-start sm:self-auto shrink-0"
             >
               <button
                 type="button"
@@ -609,18 +610,18 @@ export function SettingsView({
               <button
                 type="button"
                 role="radio"
-                aria-checked={settings.tutorEngine === 'gemini'}
+                aria-checked={settings.tutorEngine === 'cohere'}
                 onClick={() =>
-                  onUpdateSettings({ tutorEngine: 'gemini' as DefaultTutorEngine })
+                  onUpdateSettings({ tutorEngine: 'cohere' as DefaultTutorEngine })
                 }
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                  settings.tutorEngine === 'gemini'
+                  settings.tutorEngine === 'cohere'
                     ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
                     : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
                 }`}
               >
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>Gemini 3.8</span>
+                <Bot className="w-3.5 h-3.5 shrink-0" />
+                <span>Cohere</span>
               </button>
             </div>
           </div>
@@ -713,6 +714,7 @@ export function SettingsView({
               <option value="command">Command Center</option>
               <option value="upcoming">Upcoming</option>
               <option value="classes">Classes</option>
+              <option value="notifications">Notifications</option>
               <option value="calendar">Calendar</option>
               <option value="summary">Summary</option>
               <option value="cbl">CBL Sheets</option>

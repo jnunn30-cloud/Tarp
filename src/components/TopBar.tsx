@@ -17,6 +17,8 @@ export type WorkspaceView =
   | 'command'
   | 'upcoming'
   | 'classes'
+  | 'course'
+  | 'notifications'
   | 'calendar'
   | 'summary'
   | 'cbl'
@@ -35,6 +37,7 @@ interface TopBarProps {
   isSyncing: boolean;
   isLoggingOut?: boolean;
   missingCount: number;
+  unreadNotificationsCount?: number;
 }
 
 type OpenMenuId = 'academics' | 'workspace' | null;
@@ -48,6 +51,7 @@ export function TopBar({
   isSyncing,
   isLoggingOut = false,
   missingCount,
+  unreadNotificationsCount = 0,
 }: TopBarProps) {
   const [openMenu, setOpenMenu] = useState<OpenMenuId>(null);
   const headerRef = useRef<HTMLElement | null>(null);
@@ -89,6 +93,7 @@ export function TopBar({
         { id: 'command', label: 'Command Center', mobileLabel: 'Home' },
         { id: 'upcoming', label: 'Upcoming', mobileLabel: 'Upcoming' },
         { id: 'classes', label: 'Classes', mobileLabel: 'Classes' },
+        { id: 'notifications', label: 'Notifications', mobileLabel: 'Alerts' },
         { id: 'tutor', label: 'Robert', mobileLabel: 'Robert' },
       ]
     : [
@@ -160,6 +165,9 @@ export function TopBar({
     if (id === 'upcoming') {
       return activeView === 'upcoming' || activeView === 'missing';
     }
+    if (id === 'classes') {
+      return activeView === 'classes' || activeView === 'course';
+    }
     return activeView === id;
   }
 
@@ -184,6 +192,8 @@ export function TopBar({
             const active = isTabActive(item.id);
             const showMissingOnUpcoming =
               item.id === 'upcoming' && connected && missingCount > 0;
+            const showUnreadOnNotifs =
+              item.id === 'notifications' && connected && unreadNotificationsCount > 0;
             return (
               <button
                 key={item.id}
@@ -199,6 +209,11 @@ export function TopBar({
                 {showMissingOnUpcoming && (
                   <span className="text-xs font-mono tabular-nums text-red-600 dark:text-red-400 font-semibold">
                     ({missingCount})
+                  </span>
+                )}
+                {showUnreadOnNotifs && (
+                  <span className="text-xs font-mono tabular-nums text-[var(--tarp-accent-text)] font-semibold">
+                    ({unreadNotificationsCount})
                   </span>
                 )}
                 {active && (
@@ -420,6 +435,9 @@ export function TopBar({
               >
                 {item.mobileLabel}
                 {item.id === 'upcoming' && connected && missingCount > 0 ? ` (${missingCount})` : ''}
+                {item.id === 'notifications' && connected && unreadNotificationsCount > 0
+                  ? ` (${unreadNotificationsCount})`
+                  : ''}
               </button>
             );
           })}

@@ -78,6 +78,78 @@ export function formatShortDueDate(isoString: string | null, now = new Date()): 
   });
 }
 
+export interface DueCountdown {
+  text: string;
+  unit: 'none' | 'minutes' | 'hours' | 'days';
+  isOverdue: boolean;
+}
+
+export function formatDueCountdown(isoString: string | null, now = new Date()): DueCountdown {
+  if (!isoString) {
+    return { text: 'No due date', unit: 'none', isOverdue: false };
+  }
+  const dueMs = Date.parse(isoString);
+  if (Number.isNaN(dueMs)) {
+    return { text: 'No due date', unit: 'none', isOverdue: false };
+  }
+
+  const diffMs = dueMs - now.getTime();
+  const HOUR_MS = 60 * 60 * 1000;
+  const DAY_MS = 24 * HOUR_MS;
+
+  if (diffMs >= 0) {
+    if (diffMs < HOUR_MS) {
+      const mins = Math.floor(diffMs / 60_000);
+      if (mins < 1) {
+        return { text: '< 1 min left', unit: 'minutes', isOverdue: false };
+      }
+      return {
+        text: mins === 1 ? '1 min left' : `${mins} min left`,
+        unit: 'minutes',
+        isOverdue: false,
+      };
+    }
+    if (diffMs < DAY_MS) {
+      const hrs = Math.floor(diffMs / HOUR_MS);
+      return {
+        text: hrs === 1 ? '1 hr left' : `${hrs} hrs left`,
+        unit: 'hours',
+        isOverdue: false,
+      };
+    }
+    const days = Math.floor(diffMs / DAY_MS);
+    return {
+      text: days === 1 ? '1 day left' : `${days} days left`,
+      unit: 'days',
+      isOverdue: false,
+    };
+  }
+
+  const elapsedMs = Math.abs(diffMs);
+  if (elapsedMs < HOUR_MS) {
+    const mins = Math.max(1, Math.floor(elapsedMs / 60_000));
+    return {
+      text: `${mins} min overdue`,
+      unit: 'minutes',
+      isOverdue: true,
+    };
+  }
+  if (elapsedMs < DAY_MS) {
+    const hrs = Math.floor(elapsedMs / HOUR_MS);
+    return {
+      text: hrs === 1 ? '1 hr overdue' : `${hrs} hrs overdue`,
+      unit: 'hours',
+      isOverdue: true,
+    };
+  }
+  const days = Math.floor(elapsedMs / DAY_MS);
+  return {
+    text: days === 1 ? '1 day overdue' : `${days} days overdue`,
+    unit: 'days',
+    isOverdue: true,
+  };
+}
+
 export function formatSubmissionType(raw: string): string {
   switch (raw) {
     case 'online_upload':

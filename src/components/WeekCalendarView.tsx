@@ -1,7 +1,15 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Check } from 'lucide-react';
 import type { CanvasAssignment } from '../shared/types.ts';
-import { addDays, isSameDay, startOfWeekMonday } from '../utils/dateBuckets.ts';
+import {
+  addDays,
+  formatDueCountdown,
+  formatDueLabel,
+  isSameDay,
+  startOfWeekMonday,
+} from '../utils/dateBuckets.ts';
+import { estimateAssignmentTime } from '../utils/assignmentTimeEstimate.ts';
+import { useNowTick } from '../hooks/useNowTick.ts';
 
 interface WeekCalendarViewProps {
   assignments: CanvasAssignment[];
@@ -17,7 +25,7 @@ export function WeekCalendarView({
   onOpenAssignment,
 }: WeekCalendarViewProps) {
   const [weekOffset, setWeekOffset] = useState(0);
-  const today = new Date();
+  const today = useNowTick();
 
   const weekStart = useMemo(() => {
     return addDays(startOfWeekMonday(today), weekOffset * 7);
@@ -147,18 +155,16 @@ export function WeekCalendarView({
                       item.status === 'submitted' ||
                       item.status === 'graded' ||
                       localDoneIds.has(item.id);
-                    const timeStr = item.dueAt
-                      ? new Date(item.dueAt).toLocaleTimeString([], {
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        })
-                      : '';
+                    const countdown = formatDueCountdown(item.dueAt, today);
+                    const exactDue = formatDueLabel(item.dueAt, today);
+                    const estimate = estimateAssignmentTime(item);
 
                     return (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => onOpenAssignment(item)}
+                        title={exactDue}
                         className={`w-full text-left p-2 rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tarp-accent)] ${
                           isDone
                             ? 'bg-[var(--tarp-surface-muted)] border-[var(--tarp-border-subtle)] opacity-75'
@@ -172,8 +178,14 @@ export function WeekCalendarView({
                               className="w-2 h-2 rounded-xs shrink-0"
                               style={{ backgroundColor: item.courseColor }}
                             />
-                            <span className="text-[11px] font-mono tabular-nums text-[var(--tarp-text-muted)] truncate">
-                              {timeStr}
+                            <span
+                              className={`text-[11px] font-mono tabular-nums truncate ${
+                                countdown.isOverdue && !isDone
+                                  ? 'text-red-700 dark:text-red-400 font-semibold'
+                                  : 'text-[var(--tarp-text-muted)]'
+                              }`}
+                            >
+                              {countdown.text}
                             </span>
                           </span>
                           {isDone && (
@@ -190,7 +202,9 @@ export function WeekCalendarView({
                           {item.title}
                         </p>
                         <p className="text-[11px] text-[var(--tarp-text-muted)] truncate mt-1">
-                          {item.courseName}
+                          <span>{item.courseName}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-mono tabular-nums">{estimate.label}</span>
                         </p>
                       </button>
                     );
