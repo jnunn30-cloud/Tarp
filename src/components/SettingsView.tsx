@@ -3,6 +3,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  Cpu,
   Eye,
   EyeOff,
   KeyRound,
@@ -28,6 +29,7 @@ import {
 import {
   THEMES,
   type DefaultStartView,
+  type DefaultTutorEngine,
   type DefaultTutorMode,
   type DefaultTutorModelSize,
   type PersonalizationSettings,
@@ -575,6 +577,54 @@ export function SettingsView({
         </div>
 
         <div className="divide-y divide-[var(--tarp-border-subtle)]">
+          {/* Default AI Engine */}
+          <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[var(--tarp-text)]">Default AI engine</p>
+              <p className="text-xs text-[var(--tarp-text-muted)] mt-0.5">
+                On-Device AI runs locally in your browser; Gemini 3.8 uses your Render backend key.
+              </p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Default AI engine"
+              className="inline-flex items-center gap-1 p-1 rounded-lg bg-[var(--tarp-surface-track)] self-start sm:self-auto shrink-0"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={settings.tutorEngine === 'local'}
+                onClick={() =>
+                  onUpdateSettings({ tutorEngine: 'local' as DefaultTutorEngine })
+                }
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  settings.tutorEngine === 'local'
+                    ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
+                    : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
+                }`}
+              >
+                <Cpu className="w-3.5 h-3.5 shrink-0" />
+                <span>On-Device AI</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={settings.tutorEngine === 'gemini'}
+                onClick={() =>
+                  onUpdateSettings({ tutorEngine: 'gemini' as DefaultTutorEngine })
+                }
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  settings.tutorEngine === 'gemini'
+                    ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
+                    : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Gemini 3.8</span>
+              </button>
+            </div>
+          </div>
+
           {/* Default On-Device Model */}
           <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">

@@ -649,6 +649,7 @@ export default function App() {
               selectedAssignmentId={null}
               onSelectAssignmentId={() => {}}
               connected={false}
+              defaultEngine={personalization.tutorEngine}
               defaultModelSize={personalization.tutorModelSize}
               defaultMode={personalization.tutorHelpMode}
             />
@@ -934,6 +935,7 @@ export default function App() {
                 selectedAssignmentId={tutorAssignmentId}
                 onSelectAssignmentId={setTutorAssignmentId}
                 connected
+                defaultEngine={personalization.tutorEngine}
                 defaultModelSize={personalization.tutorModelSize}
                 defaultMode={personalization.tutorHelpMode}
               />

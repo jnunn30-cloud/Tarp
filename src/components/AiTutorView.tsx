@@ -15,6 +15,9 @@ import {
 import type { CanvasAssignment, CanvasCourse } from '../shared/types.ts';
 import { formatDueLabel } from '../utils/dateBuckets.ts';
 import { buildTutorSystemInstruction, type TutorHelpMode } from '../utils/tutorPrompt.ts';
+import type { DefaultTutorEngine } from '../utils/themeManager.ts';
+
+type TutorEngine = DefaultTutorEngine;
 
 interface ChatMessage {
   id: string;
@@ -29,6 +32,7 @@ interface AiTutorViewProps {
   selectedAssignmentId: string | null;
   onSelectAssignmentId: (id: string | null) => void;
   connected: boolean;
+  defaultEngine?: TutorEngine;
   defaultModelSize?: 'fast' | 'balanced';
   defaultMode?: TutorHelpMode;
 }
@@ -245,11 +249,17 @@ export function AiTutorView({
   selectedAssignmentId,
   onSelectAssignmentId,
   connected,
+  defaultEngine = 'local',
   defaultModelSize = 'fast',
   defaultMode = 'guide',
 }: AiTutorViewProps) {
+  const [engine, setEngine] = useState<TutorEngine>(defaultEngine);
   const [localModelSize, setLocalModelSize] = useState<'fast' | 'balanced'>(defaultModelSize);
   const [mode, setMode] = useState<TutorHelpMode>(defaultMode);
+
+  useEffect(() => {
+    setEngine(defaultEngine);
+  }, [defaultEngine]);
 
   useEffect(() => {
     setLocalModelSize(defaultModelSize);
@@ -265,16 +275,23 @@ export function AiTutorView({
   const [lastFailedPrompt, setLastFailedPrompt] = useState<{
     text: string;
     mode: TutorHelpMode;
+    userMsgId: string;
+    modelMsgId: string;
   } | null>(null);
 
+  const [geminiStatus, setGeminiStatus] = useState<{ configured: boolean; model: string } | null>(
+    null
+  );
   const [localStatus, setLocalStatus] = useState<'idle' | 'loading' | 'ready'>('idle');
   const [localProgress, setLocalProgress] = useState<number>(0);
   const [localStatusText, setLocalStatusText] = useState<string>('');
   const [localDevice, setLocalDevice] = useState<'webgpu' | 'wasm' | null>(null);
 
   const workerRef = useRef<Worker | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const activeLocalReqRef = useRef<{
     requestId: string;
+    userMsgId: string;
     modelMsgId: string;
     promptText: string;
     mode: TutorHelpMode;
@@ -315,7 +332,30 @@ export function AiTutorView({
   }, [messages, isStreaming, localStatus, localProgress]);
 
   useEffect(() => {
+    let active = true;
+    fetch('/api/tutor/gemini/status', { method: 'GET', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { configured?: boolean; model?: string } | null) => {
+        if (!active || !data) return;
+        setGeminiStatus({
+          configured: Boolean(data.configured),
+          model: typeof data.model === 'string' ? data.model : 'gemini-4-hydrogen',
+        });
+      })
+      .catch(() => {
+        if (active) {
+          setGeminiStatus({ configured: false, model: 'gemini-4-hydrogen' });
+        }
+      });
     return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
       workerRef.current?.terminate();
       workerRef.current = null;
     };
@@ -384,7 +424,12 @@ export function AiTutorView({
         setIsStreaming(false);
       } else if (data.type === 'error') {
         setErrorMessage(data.error);
-        setLastFailedPrompt({ text: active.promptText, mode: active.mode });
+        setLastFailedPrompt({
+          text: active.promptText,
+          mode: active.mode,
+          userMsgId: active.userMsgId,
+          modelMsgId: active.modelMsgId,
+        });
         setMessages((prev) =>
           prev.filter((m) => !(m.id === active.modelMsgId && m.text.trim() === ''))
         );
@@ -399,7 +444,12 @@ export function AiTutorView({
         setMessages((prev) =>
           prev.filter((m) => !(m.id === active.modelMsgId && m.text.trim() === ''))
         );
-        setLastFailedPrompt({ text: active.promptText, mode: active.mode });
+        setLastFailedPrompt({
+          text: active.promptText,
+          mode: active.mode,
+          userMsgId: active.userMsgId,
+          modelMsgId: active.modelMsgId,
+        });
         activeLocalReqRef.current = null;
       }
       worker.terminate();
@@ -427,15 +477,136 @@ export function AiTutorView({
     return worker;
   }
 
-  async function sendMessage(textToSend: string, modeToUse: TutorHelpMode) {
+  async function sendMessageWithGemini(
+    trimmed: string,
+    modeToUse: TutorHelpMode,
+    historySnapshot: Array<{ role: 'user' | 'model'; text: string }>,
+    userMsgId: string,
+    modelMsgId: string
+  ) {
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    try {
+      const res = await fetch('/api/tutor/gemini/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        credentials: 'include',
+        signal: controller.signal,
+        body: JSON.stringify({
+          mode: modeToUse,
+          message: trimmed,
+          history: historySnapshot,
+          context: selectedAssignment
+            ? {
+                courseName: selectedAssignment.courseName,
+                assignmentTitle: selectedAssignment.title,
+                dueAt: selectedAssignment.dueAt,
+                pointsPossible: selectedAssignment.pointsPossible,
+                instructions: selectedAssignment.descriptionText,
+              }
+            : undefined,
+        }),
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok) {
+        let serverError = 'Unable to get a response from Gemini 3.8 right now.';
+        if (contentType.includes('application/json')) {
+          const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+          if (payload?.error) serverError = payload.error;
+        }
+        throw new Error(serverError);
+      }
+
+      if (!res.body) {
+        throw new Error('No response stream received from the server.');
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const events = buffer.split('\n\n');
+        buffer = events.pop() ?? '';
+
+        for (const evt of events) {
+          const lines = evt.split('\n');
+          for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            const rawJson = line.slice(5).trim();
+            if (!rawJson) continue;
+
+            let parsed: { delta?: string; done?: boolean; error?: string } | null = null;
+            try {
+              parsed = JSON.parse(rawJson) as { delta?: string; done?: boolean; error?: string };
+            } catch {
+              continue;
+            }
+
+            if (parsed.error) {
+              throw new Error(parsed.error);
+            }
+            if (typeof parsed.delta === 'string' && parsed.delta.length > 0) {
+              const delta = parsed.delta;
+              setMessages((prev) =>
+                prev.map((m) => (m.id === modelMsgId ? { ...m, text: m.text + delta } : m))
+              );
+            }
+          }
+        }
+      }
+
+      setMessages((prev) => prev.filter((m) => !(m.id === modelMsgId && m.text.trim() === '')));
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') {
+        setMessages((prev) => prev.filter((m) => !(m.id === modelMsgId && m.text.trim() === '')));
+        return;
+      }
+      const message =
+        err instanceof Error ? err.message : 'Unable to reach Gemini 3.8 on the backend.';
+      setErrorMessage(message);
+      setLastFailedPrompt({ text: trimmed, mode: modeToUse, userMsgId, modelMsgId });
+      setMessages((prev) => prev.filter((m) => !(m.id === modelMsgId && m.text.trim() === '')));
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      setIsStreaming(false);
+    }
+  }
+
+  async function sendMessage(
+    textToSend: string,
+    modeToUse: TutorHelpMode,
+    options?: {
+      engineOverride?: TutorEngine;
+      replaceIds?: { userMsgId: string; modelMsgId: string };
+    }
+  ) {
     const trimmed = textToSend.trim();
     if (!trimmed || isStreaming) return;
+    const activeEngine = options?.engineOverride ?? engine;
+    const replaceIds = options?.replaceIds;
 
     setErrorMessage(null);
     setLastFailedPrompt(null);
 
     const historySnapshot = messages
-      .filter((m) => m.text.trim().length > 0)
+      .filter(
+        (m) =>
+          m.text.trim().length > 0 &&
+          m.id !== replaceIds?.userMsgId &&
+          m.id !== replaceIds?.modelMsgId
+      )
       .slice(-16)
       .map((m) => ({ role: m.role, text: m.text }));
 
@@ -443,16 +614,24 @@ export function AiTutorView({
     const modelMsgId = `m-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
     setMessages((prev) => [
-      ...prev,
+      ...prev.filter(
+        (m) => m.id !== replaceIds?.userMsgId && m.id !== replaceIds?.modelMsgId
+      ),
       { id: userMsgId, role: 'user', text: trimmed, mode: modeToUse },
       { id: modelMsgId, role: 'model', text: '', mode: modeToUse },
     ]);
     setDraft('');
     setIsStreaming(true);
 
+    if (activeEngine === 'gemini') {
+      await sendMessageWithGemini(trimmed, modeToUse, historySnapshot, userMsgId, modelMsgId);
+      return;
+    }
+
     const requestId = `loc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     activeLocalReqRef.current = {
       requestId,
+      userMsgId,
       modelMsgId,
       promptText: trimmed,
       mode: modeToUse,
@@ -508,6 +687,8 @@ export function AiTutorView({
   }
 
   function handleResetChat() {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     if (activeLocalReqRef.current) {
       activeLocalReqRef.current.aborted = true;
       workerRef.current?.postMessage({ type: 'abort' });
@@ -521,6 +702,7 @@ export function AiTutorView({
   }
 
   function handleStopStreaming() {
+    abortControllerRef.current?.abort();
     if (activeLocalReqRef.current) {
       activeLocalReqRef.current.aborted = true;
       workerRef.current?.postMessage({ type: 'abort' });
@@ -546,27 +728,69 @@ export function AiTutorView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--tarp-surface-strong)] border border-[var(--tarp-border)] text-[var(--tarp-text-secondary)]">
-            <Cpu className="w-3.5 h-3.5 shrink-0 text-[var(--tarp-accent-text)]" />
-            <span>On-Device AI</span>
+          <div
+            role="radiogroup"
+            aria-label="Robert AI engine"
+            className="inline-flex items-center gap-1 p-1 bg-[var(--tarp-surface-strong)] border border-[var(--tarp-border)] rounded-lg"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={engine === 'local'}
+              disabled={isStreaming}
+              onClick={() => {
+                setEngine('local');
+                setErrorMessage(null);
+                setLastFailedPrompt(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-60 ${
+                engine === 'local'
+                  ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
+                  : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
+              }`}
+            >
+              <Cpu className="w-3.5 h-3.5 shrink-0 text-[var(--tarp-accent-text)]" />
+              <span>On-Device AI</span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={engine === 'gemini'}
+              disabled={isStreaming}
+              onClick={() => {
+                setEngine('gemini');
+                setErrorMessage(null);
+                setLastFailedPrompt(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap disabled:opacity-60 ${
+                engine === 'gemini'
+                  ? 'bg-[var(--tarp-surface)] text-[var(--tarp-text)] shadow-xs'
+                  : 'text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0 text-[var(--tarp-accent-text)]" />
+              <span>Gemini 3.8</span>
+            </button>
           </div>
 
-          <select
-            aria-label="On-device model size"
-            value={localModelSize}
-            disabled={isStreaming}
-            onChange={(e) => {
-              const nextSize = e.target.value === 'balanced' ? 'balanced' : 'fast';
-              setLocalModelSize(nextSize);
-              setLocalStatus('idle');
-              setLocalProgress(0);
-              setLocalStatusText('');
-            }}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--tarp-surface)] border border-[var(--tarp-border)] text-[var(--tarp-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)] disabled:opacity-60"
-          >
-            <option value="fast">Fast model (~130 MB)</option>
-            <option value="balanced">Balanced model (~350 MB)</option>
-          </select>
+          {engine === 'local' && (
+            <select
+              aria-label="On-device model size"
+              value={localModelSize}
+              disabled={isStreaming}
+              onChange={(e) => {
+                const nextSize = e.target.value === 'balanced' ? 'balanced' : 'fast';
+                setLocalModelSize(nextSize);
+                setLocalStatus('idle');
+                setLocalProgress(0);
+                setLocalStatusText('');
+              }}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--tarp-surface)] border border-[var(--tarp-border)] text-[var(--tarp-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)] disabled:opacity-60"
+            >
+              <option value="fast">Fast model (~130 MB)</option>
+              <option value="balanced">Balanced model (~350 MB)</option>
+            </select>
+          )}
 
           {messages.length > 0 && (
             <button
@@ -672,13 +896,19 @@ export function AiTutorView({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--tarp-text-muted)]">
           <span>{activeModeObj.hint}</span>
           <span>
-            {localStatus === 'ready' && localDevice
-              ? `Running free on your device (${localDevice.toUpperCase()})`
-              : 'Runs 100% free in your browser — no API keys needed'}
+            {engine === 'gemini'
+              ? geminiStatus === null
+                ? 'Checking Gemini backend...'
+                : geminiStatus.configured
+                  ? 'Powered by Gemini via backend server'
+                  : 'Add GEMINI_API_KEY on your Render backend (or Settings > Secrets) to enable Gemini 3.8, or use On-Device AI'
+              : localStatus === 'ready' && localDevice
+                ? `Running free on your device (${localDevice.toUpperCase()})`
+                : 'Runs 100% free in your browser — no API keys needed'}
           </span>
         </div>
 
-        {localStatus === 'loading' && (
+        {engine === 'local' && localStatus === 'loading' && (
           <div className="pt-2 border-t border-[var(--tarp-border-subtle)] space-y-1.5">
             <div className="flex items-center justify-between text-xs text-[var(--tarp-text-secondary)]">
               <span>{localStatusText || 'Loading free on-device AI model...'}</span>
@@ -772,7 +1002,7 @@ export function AiTutorView({
                       <div className="flex items-center gap-2 text-xs text-[var(--tarp-text-muted)] py-0.5">
                         <span className="w-2 h-2 rounded-full bg-[var(--tarp-accent)] animate-pulse" />
                         <span>
-                          {localStatus === 'loading'
+                          {engine === 'local' && localStatus === 'loading'
                             ? localStatusText || `Preparing model (${localProgress}%)...`
                             : 'Thinking...'}
                         </span>
@@ -794,13 +1024,39 @@ export function AiTutorView({
                 <span>{errorMessage}</span>
               </div>
               <div className="flex items-center gap-3 shrink-0">
+                {engine === 'gemini' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEngine('local');
+                      setErrorMessage(null);
+                      if (lastFailedPrompt) {
+                        const retry = lastFailedPrompt;
+                        void sendMessage(retry.text, retry.mode, {
+                          engineOverride: 'local',
+                          replaceIds: {
+                            userMsgId: retry.userMsgId,
+                            modelMsgId: retry.modelMsgId,
+                          },
+                        });
+                      }
+                    }}
+                    className="text-xs font-semibold underline"
+                  >
+                    Use On-Device AI
+                  </button>
+                )}
                 {lastFailedPrompt && (
                   <button
                     type="button"
                     onClick={() => {
                       const retry = lastFailedPrompt;
-                      setMessages((prev) => prev.slice(0, -1));
-                      void sendMessage(retry.text, retry.mode);
+                      void sendMessage(retry.text, retry.mode, {
+                        replaceIds: {
+                          userMsgId: retry.userMsgId,
+                          modelMsgId: retry.modelMsgId,
+                        },
+                      });
                     }}
                     className="text-xs font-semibold underline"
                   >
@@ -855,7 +1111,9 @@ export function AiTutorView({
             )}
           </div>
           <p className="text-[11px] text-[var(--tarp-text-muted)]">
-            Free On-Device Robert (runs locally in your browser) · Press Enter to send, Shift+Enter for a new line.
+            {engine === 'gemini'
+              ? 'Gemini 3.8 (backend API) · Press Enter to send, Shift+Enter for a new line.'
+              : 'Free On-Device Robert (runs locally in your browser) · Press Enter to send, Shift+Enter for a new line.'}
           </p>
         </form>
       </section>
