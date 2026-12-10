@@ -27,7 +27,7 @@ export interface GeminiTutorStatus {
   model: string;
 }
 
-const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 
 function resolveConfiguredModel(): string {
   const override = process.env.GEMINI_MODEL?.trim();

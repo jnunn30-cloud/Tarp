@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { GoogleGenAI } from '@google/genai';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -31,7 +32,13 @@ import {
   extractWorkFromGoogleUrl,
 } from './server/documentExtractor.ts';
 import type { CanvasStatusResponse } from './src/shared/types.ts';
+const apiKey = process.env.GEMINI_API_KEY;
 
+if (!apiKey) {
+  throw new Error('GEMINI_API_KEY is missing!');
+}
+
+const ai = new GoogleGenAI({ apiKey });
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
