@@ -28,6 +28,19 @@ export interface GeminiTutorStatus {
   model: string;
 }
 
+interface ResolvedApiKey {
+  apiKey: string;
+  source: 'env:GEMINI_API_KEY' | 'env:GOOGLE_API_KEY' | 'secret-file' | 'none';
+}
+
+interface ParsedGoogleApiError {
+  httpStatus: number;
+  googleStatus: string;
+  googleMessage: string;
+  reasons: string[];
+  errorName: string;
+}
+
 const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 
 function normalizeEnvValue(raw: string | undefined): string {
@@ -42,34 +55,56 @@ function normalizeEnvValue(raw: string | undefined): string {
   return cleaned;
 }
 
+function normalizeApiKeyValue(raw: string | undefined): string {
+  let cleaned = normalizeEnvValue(raw);
+  if (!cleaned) return '';
+
+  // Guard against pasting "GEMINI_API_KEY=AIza..." or "Bearer AIza..." into Render's value field
+  cleaned = cleaned.replace(/^(?:GEMINI_API_KEY|GOOGLE_API_KEY)\s*=\s*/i, '');
+  cleaned = cleaned.replace(/^Bearer\s+/i, '');
+  cleaned = normalizeEnvValue(cleaned);
+
+  // Google AI Studio keys never contain whitespace or line breaks
+  cleaned = cleaned.replace(/[\r\n\s]+/g, '');
+  return cleaned;
+}
+
 function resolveConfiguredModel(): string {
   const override = normalizeEnvValue(process.env.GEMINI_MODEL);
   return override || DEFAULT_GEMINI_MODEL;
 }
 
-function readGeminiApiKey(): string {
-  const fromEnv =
-    normalizeEnvValue(process.env.GEMINI_API_KEY) ||
-    normalizeEnvValue(process.env.GOOGLE_API_KEY);
-  if (fromEnv) return fromEnv;
+function readGeminiApiKeyWithSource(): ResolvedApiKey {
+  const fromGeminiEnv = normalizeApiKeyValue(process.env.GEMINI_API_KEY);
+  if (fromGeminiEnv) {
+    return { apiKey: fromGeminiEnv, source: 'env:GEMINI_API_KEY' };
+  }
+
+  const fromGoogleEnv = normalizeApiKeyValue(process.env.GOOGLE_API_KEY);
+  if (fromGoogleEnv) {
+    return { apiKey: fromGoogleEnv, source: 'env:GOOGLE_API_KEY' };
+  }
 
   for (const secretPath of ['/etc/secrets/GEMINI_API_KEY', '/etc/secrets/gemini_api_key']) {
     try {
       if (fs.existsSync(secretPath)) {
-        const fromFile = normalizeEnvValue(fs.readFileSync(secretPath, 'utf8'));
-        if (fromFile) return fromFile;
+        const fromFile = normalizeApiKeyValue(fs.readFileSync(secretPath, 'utf8'));
+        if (fromFile) {
+          return { apiKey: fromFile, source: 'secret-file' };
+        }
       }
     } catch {
       // Ignore unreadable secret paths
     }
   }
 
-  return '';
+  return { apiKey: '', source: 'none' };
 }
 
 export function getGeminiTutorStatus(): GeminiTutorStatus {
+  const { apiKey } = readGeminiApiKeyWithSource();
   return {
-    configured: Boolean(readGeminiApiKey()),
+    configured: Boolean(apiKey),
     model: resolveConfiguredModel(),
   };
 }
@@ -119,72 +154,270 @@ function buildSystemInstruction(
   return lines.join('\n');
 }
 
-function formatGeminiApiError(err: unknown): { statusCode: number; message: string } {
-  const anyErr = err as { status?: number; statusCode?: number; message?: string; name?: string };
-  const status = anyErr?.statusCode || anyErr?.status || 502;
-  const rawMessage = typeof anyErr?.message === 'string' ? anyErr.message : '';
-  const upper = rawMessage.toUpperCase();
+function buildAlternatingContents(history: TutorHistoryTurn[], message: string): Content[] {
+  const turns: Array<{ role: 'user' | 'model'; text: string }> = [
+    ...history.slice(-14).map((turn) => ({
+      role: turn.role,
+      text: turn.text.slice(0, 3000),
+    })),
+    {
+      role: 'user',
+      text: message.slice(0, 4000),
+    },
+  ];
 
-  if (anyErr?.name === 'AbortError' || anyErr?.name === 'TimeoutError' || status === 408) {
+  // Ensure Gemini Developer API receives a conversation starting with 'user' and alternating roles
+  while (turns.length > 1 && turns[0].role === 'model') {
+    turns.shift();
+  }
+
+  const normalized: Content[] = [];
+  for (const turn of turns) {
+    const trimmed = turn.text.trim();
+    if (!trimmed) continue;
+    const prev = normalized[normalized.length - 1];
+    if (prev && prev.role === turn.role && prev.parts?.[0] && 'text' in prev.parts[0]) {
+      prev.parts[0].text = `${prev.parts[0].text}\n\n${trimmed}`;
+    } else {
+      normalized.push({
+        role: turn.role,
+        parts: [{ text: trimmed }],
+      });
+    }
+  }
+
+  return normalized;
+}
+
+function extractGoogleErrorFields(
+  raw: string,
+  state: { httpStatus: number; googleStatus: string; googleMessage: string; reasons: string[] },
+  depth = 0
+): void {
+  if (!raw || depth > 3) return;
+  const jsonStart = raw.indexOf('{');
+  if (jsonStart === -1) return;
+
+  try {
+    const parsed = JSON.parse(raw.slice(jsonStart)) as {
+      error?: {
+        code?: unknown;
+        status?: unknown;
+        message?: unknown;
+        details?: Array<{ reason?: unknown }>;
+      };
+    };
+    const errObj = parsed?.error;
+    if (!errObj) return;
+
+    if (typeof errObj.code === 'number') {
+      state.httpStatus = errObj.code;
+    }
+    if (typeof errObj.status === 'string' && errObj.status.trim()) {
+      state.googleStatus = errObj.status.trim();
+    }
+    if (Array.isArray(errObj.details)) {
+      for (const detail of errObj.details) {
+        if (detail && typeof detail.reason === 'string' && detail.reason.trim()) {
+          state.reasons.push(detail.reason.trim());
+        }
+      }
+    }
+    if (typeof errObj.message === 'string' && errObj.message.trim()) {
+      const innerMsg = errObj.message.trim();
+      state.googleMessage = innerMsg;
+      if (innerMsg.includes('{')) {
+        extractGoogleErrorFields(innerMsg, state, depth + 1);
+      }
+    }
+  } catch {
+    // Keep existing fallback values
+  }
+}
+
+function parseGoogleApiError(err: unknown): ParsedGoogleApiError {
+  const anyErr = err as {
+    status?: unknown;
+    statusCode?: unknown;
+    message?: unknown;
+    name?: unknown;
+  };
+
+  const errorName = typeof anyErr?.name === 'string' ? anyErr.name : 'Error';
+  const rawMessage = typeof anyErr?.message === 'string' ? anyErr.message.trim() : '';
+
+  const state = {
+    httpStatus:
+      typeof anyErr?.statusCode === 'number'
+        ? anyErr.statusCode
+        : typeof anyErr?.status === 'number'
+          ? anyErr.status
+          : 502,
+    googleStatus: '',
+    googleMessage: rawMessage,
+    reasons: [] as string[],
+  };
+
+  if (rawMessage) {
+    extractGoogleErrorFields(rawMessage, state);
+  }
+
+  return {
+    httpStatus: state.httpStatus,
+    googleStatus: state.googleStatus,
+    googleMessage: state.googleMessage,
+    reasons: Array.from(new Set(state.reasons)),
+    errorName,
+  };
+}
+
+function formatGeminiApiError(
+  err: unknown,
+  diagnostics: { model: string; keyInfo: ResolvedApiKey }
+): { statusCode: number; message: string } {
+  const parsed = parseGoogleApiError(err);
+  const { httpStatus, googleStatus, googleMessage, reasons, errorName } = parsed;
+
+  console.error('[gemini-tutor] Gemini Developer API error:', {
+    model: diagnostics.model,
+    apiMode: 'gemini-developer-api',
+    keySource: diagnostics.keyInfo.source,
+    keyLength: diagnostics.keyInfo.apiKey.length,
+    startsWithAIza: diagnostics.keyInfo.apiKey.startsWith('AIza'),
+    httpStatus,
+    googleStatus: googleStatus || undefined,
+    reasons: reasons.length > 0 ? reasons : undefined,
+    message: googleMessage || errorName,
+  });
+
+  const combinedUpper = `${googleStatus} ${reasons.join(' ')} ${googleMessage}`.toUpperCase();
+
+  if (errorName === 'AbortError' || errorName === 'TimeoutError' || httpStatus === 408) {
     return {
       statusCode: 504,
       message: 'Gemini took too long to respond. Try again or switch to On-Device AI.',
     };
   }
+
   if (
-    status === 400 ||
-    status === 401 ||
-    status === 403 ||
-    upper.includes('API_KEY_INVALID') ||
-    upper.includes('PERMISSION_DENIED')
+    reasons.includes('API_KEY_HTTP_REFERRER_BLOCKED') ||
+    reasons.includes('API_KEY_IP_ADDRESS_BLOCKED') ||
+    reasons.includes('API_KEY_SERVICE_BLOCKED') ||
+    combinedUpper.includes('HTTP_REFERRER_BLOCKED') ||
+    combinedUpper.includes('REFERER <EMPTY>') ||
+    combinedUpper.includes('IP_ADDRESS_BLOCKED') ||
+    combinedUpper.includes('API_KEY_SERVICE_BLOCKED')
   ) {
     return {
-      statusCode: status === 400 ? 400 : 403,
+      statusCode: 403,
       message:
-        'Gemini rejected the server GEMINI_API_KEY. Verify your key in Render Environment Variables or Settings > Secrets.',
+        'Your Gemini API key has referrer, IP, or API restrictions that block requests from Render. In Google Cloud / AI Studio key settings, set Application restrictions to None (or allow the Generative Language API).',
     };
   }
-  if (status === 404 || upper.includes('NOT_FOUND')) {
+
+  if (
+    reasons.includes('SERVICE_DISABLED') ||
+    combinedUpper.includes('SERVICE_DISABLED') ||
+    combinedUpper.includes('HAS NOT BEEN USED IN PROJECT') ||
+    combinedUpper.includes('IT IS DISABLED')
+  ) {
+    return {
+      statusCode: 403,
+      message:
+        'The Generative Language API is disabled on the Google project for this key. Enable generativelanguage.googleapis.com or create an API key in Google AI Studio with the Gemini API enabled.',
+    };
+  }
+
+  if (
+    combinedUpper.includes('FREE TIER IS NOT AVAILABLE') ||
+    (httpStatus === 403 && combinedUpper.includes('BILLING'))
+  ) {
+    return {
+      statusCode: 403,
+      message: `Google denied this Gemini request: ${googleMessage}`,
+    };
+  }
+
+  if (
+    reasons.includes('API_KEY_INVALID') ||
+    combinedUpper.includes('API_KEY_INVALID') ||
+    combinedUpper.includes('API KEY NOT VALID') ||
+    combinedUpper.includes('API KEYS ARE NOT SUPPORTED') ||
+    httpStatus === 401 ||
+    googleStatus === 'UNAUTHENTICATED'
+  ) {
+    return {
+      statusCode: httpStatus === 401 ? 401 : 400,
+      message:
+        `Google rejected GEMINI_API_KEY (${googleMessage || 'API key not valid'}). Check that the full AIza... key from Google AI Studio is pasted cleanly in Render's Environment Variables.`,
+    };
+  }
+
+  if (httpStatus === 403 || googleStatus === 'PERMISSION_DENIED') {
+    return {
+      statusCode: 403,
+      message: googleMessage
+        ? `Gemini permission denied (403): ${googleMessage}`
+        : 'Gemini denied access (403). Check your Render logs for Google’s error details.',
+    };
+  }
+
+  if (httpStatus === 404 || googleStatus === 'NOT_FOUND') {
     return {
       statusCode: 502,
-      message:
-        'The configured Gemini model was not found. Try again or verify GEMINI_MODEL on the backend.',
+      message: `Gemini model '${diagnostics.model}' was not found (404). Update GEMINI_MODEL in Render Environment Variables (for example gemini-2.5-flash or gemini-4-hydrogen).`,
     };
   }
-  if (status === 429 || upper.includes('RESOURCE_EXHAUSTED')) {
+
+  if (httpStatus === 429 || googleStatus === 'RESOURCE_EXHAUSTED') {
     return {
       statusCode: 429,
-      message:
-        'Gemini rate limit or quota reached right now. Wait a moment and retry, or switch to On-Device AI.',
+      message: googleMessage
+        ? `Gemini rate limit or quota reached (429): ${googleMessage}`
+        : 'Gemini rate limit or quota reached right now. Wait a moment and retry, or switch to On-Device AI.',
     };
   }
+
+  if (httpStatus === 400 || googleStatus === 'INVALID_ARGUMENT') {
+    return {
+      statusCode: 400,
+      message: googleMessage
+        ? `Gemini request error (400): ${googleMessage}`
+        : 'Gemini returned 400 Invalid Argument. Check Render logs for details.',
+    };
+  }
+
   return {
-    statusCode: status >= 400 && status < 600 ? status : 502,
-    message:
-      'Gemini is temporarily unavailable. Try again in a moment or switch to On-Device AI.',
+    statusCode: httpStatus >= 400 && httpStatus < 600 ? httpStatus : 502,
+    message: googleMessage
+      ? `Gemini error (${httpStatus}): ${googleMessage}`
+      : 'Gemini is temporarily unavailable. Try again in a moment or switch to On-Device AI.',
   };
 }
 
 function isRetryableStatus(err: unknown): boolean {
-  const anyErr = err as { status?: number; statusCode?: number };
-  const status = anyErr?.statusCode || anyErr?.status;
-  return status === 429 || (typeof status === 'number' && status >= 500);
+  const parsed = parseGoogleApiError(err);
+  return parsed.httpStatus === 429 || parsed.httpStatus >= 500;
 }
 
 export async function* streamGeminiTutorReply(
   input: GeminiTutorChatInput
 ): AsyncGenerator<string, void, unknown> {
-  const apiKey = readGeminiApiKey();
-  if (!apiKey) {
+  const keyInfo = readGeminiApiKeyWithSource();
+  if (!keyInfo.apiKey) {
+    console.warn('[gemini-tutor] GEMINI_API_KEY is missing from environment variables.');
     const err = new Error(
-      'GEMINI_API_KEY is not configured on the backend server yet. Add GEMINI_API_KEY in Render Environment Variables (or Settings > Secrets), or switch to On-Device AI.'
+      'GEMINI_API_KEY is not configured on the backend server yet. Add GEMINI_API_KEY in Render Environment Variables and redeploy, or switch to On-Device AI.'
     );
     (err as Error & { statusCode?: number }).statusCode = 503;
     throw err;
   }
 
+  // Explicitly target the Gemini Developer API (generativelanguage.googleapis.com)
+  // so GOOGLE_GENAI_USE_VERTEXAI cannot accidentally divert AI Studio API keys to Vertex AI.
   const ai = new GoogleGenAI({
-    apiKey,
+    apiKey: keyInfo.apiKey,
+    vertexai: false,
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -194,17 +427,7 @@ export async function* streamGeminiTutorReply(
 
   const model = resolveConfiguredModel();
   const systemInstruction = buildSystemInstruction(input.mode, input.context);
-
-  const contents: Content[] = [
-    ...input.history.slice(-14).map((turn) => ({
-      role: turn.role,
-      parts: [{ text: turn.text.slice(0, 3000) }],
-    })),
-    {
-      role: 'user',
-      parts: [{ text: input.message.slice(0, 4000) }],
-    },
-  ];
+  const contents = buildAlternatingContents(input.history, input.message);
 
   const maxAttempts = 2;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -231,7 +454,7 @@ export async function* streamGeminiTutorReply(
         await new Promise((resolve) => setTimeout(resolve, 650));
         continue;
       }
-      const formatted = formatGeminiApiError(err);
+      const formatted = formatGeminiApiError(err, { model, keyInfo });
       const wrapped = new Error(formatted.message);
       (wrapped as Error & { statusCode?: number }).statusCode = formatted.statusCode;
       throw wrapped;

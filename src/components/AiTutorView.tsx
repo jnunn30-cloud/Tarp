@@ -901,7 +901,7 @@ export function AiTutorView({
                 ? 'Checking Gemini backend...'
                 : geminiStatus.configured
                   ? 'Powered by Gemini via backend server'
-                  : 'Add GEMINI_API_KEY on your Render backend (or Settings > Secrets) to enable Gemini 3.8, or use On-Device AI'
+                  : 'Add GEMINI_API_KEY in your Render Environment Variables to enable Gemini 3.8, or use On-Device AI'
               : localStatus === 'ready' && localDevice
                 ? `Running free on your device (${localDevice.toUpperCase()})`
                 : 'Runs 100% free in your browser — no API keys needed'}

@@ -485,8 +485,10 @@ app.post('/api/tutor/gemini/chat', verifyRequestOrigin, async (req: Request, res
   }
 
   let clientClosed = false;
-  req.on('close', () => {
-    clientClosed = true;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+    }
   });
 
   const iterator = streamGeminiTutorReply({
