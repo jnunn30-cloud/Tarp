@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { GoogleGenAI, type Content } from '@google/genai';
 
 export type TutorHelpMode = 'guide' | 'explain' | 'quiz' | 'review';
@@ -29,13 +30,41 @@ export interface GeminiTutorStatus {
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 
+function normalizeEnvValue(raw: string | undefined): string {
+  if (!raw) return '';
+  let cleaned = raw.trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned;
+}
+
 function resolveConfiguredModel(): string {
-  const override = process.env.GEMINI_MODEL?.trim();
+  const override = normalizeEnvValue(process.env.GEMINI_MODEL);
   return override || DEFAULT_GEMINI_MODEL;
 }
 
 function readGeminiApiKey(): string {
-  return process.env.GEMINI_API_KEY?.trim() || '';
+  const fromEnv =
+    normalizeEnvValue(process.env.GEMINI_API_KEY) ||
+    normalizeEnvValue(process.env.GOOGLE_API_KEY);
+  if (fromEnv) return fromEnv;
+
+  for (const secretPath of ['/etc/secrets/GEMINI_API_KEY', '/etc/secrets/gemini_api_key']) {
+    try {
+      if (fs.existsSync(secretPath)) {
+        const fromFile = normalizeEnvValue(fs.readFileSync(secretPath, 'utf8'));
+        if (fromFile) return fromFile;
+      }
+    } catch {
+      // Ignore unreadable secret paths
+    }
+  }
+
+  return '';
 }
 
 export function getGeminiTutorStatus(): GeminiTutorStatus {

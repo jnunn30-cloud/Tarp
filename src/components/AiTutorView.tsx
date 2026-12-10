@@ -249,7 +249,7 @@ export function AiTutorView({
   selectedAssignmentId,
   onSelectAssignmentId,
   connected,
-  defaultEngine = 'local',
+  defaultEngine = 'gemini',
   defaultModelSize = 'fast',
   defaultMode = 'guide',
 }: AiTutorViewProps) {
@@ -339,12 +339,12 @@ export function AiTutorView({
         if (!active || !data) return;
         setGeminiStatus({
           configured: Boolean(data.configured),
-          model: typeof data.model === 'string' ? data.model : 'gemini-4-hydrogen',
+          model: typeof data.model === 'string' ? data.model : 'gemini-3.8-flash',
         });
       })
       .catch(() => {
         if (active) {
-          setGeminiStatus({ configured: false, model: 'gemini-4-hydrogen' });
+          setGeminiStatus({ configured: false, model: 'gemini-3.8-flash' });
         }
       });
     return () => {

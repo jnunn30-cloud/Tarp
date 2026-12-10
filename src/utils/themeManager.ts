@@ -242,7 +242,7 @@ export const DEFAULT_PERSONALIZATION_SETTINGS: PersonalizationSettings = {
   compactDensity: false,
   defaultHomeView: 'command',
   customNickname: '',
-  tutorEngine: 'local',
+  tutorEngine: 'gemini',
   tutorModelSize: 'fast',
   tutorHelpMode: 'guide',
   customPalette: null,
