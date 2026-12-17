@@ -6,17 +6,14 @@ import {
   RefreshCw,
   Trash2,
   Award,
-  CheckCircle2,
-  AlertCircle,
-  Clock,
 } from 'lucide-react';
 import type {
   CanvasAssignment,
   CanvasConnectionMode,
   CanvasCourse,
-  CblOutcomeStatus,
   CblSheetsResponse,
 } from '../shared/types.ts';
+import { CblCourseCard } from './CblCourseCard.tsx';
 
 interface PinnedCblSheet {
   id: string;
@@ -64,42 +61,6 @@ function savePinnedSheets(items: PinnedCblSheet[]): void {
   } catch {
     // Ignore storage quota errors
   }
-}
-
-function OutcomeStatusText({ status }: { status: CblOutcomeStatus }) {
-  if (status === 'exceeds') {
-    return (
-      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
-        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-        <span>Exceeds</span>
-      </span>
-    );
-  }
-  if (status === 'mastered') {
-    return (
-      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
-        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-        <span>Mastered</span>
-      </span>
-    );
-  }
-  if (status === 'approaching') {
-    return (
-      <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-medium">
-        <Clock className="w-3.5 h-3.5 shrink-0" />
-        <span>Approaching</span>
-      </span>
-    );
-  }
-  if (status === 'developing') {
-    return (
-      <span className="inline-flex items-center gap-1 text-red-700 dark:text-red-400 font-medium">
-        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-        <span>Developing</span>
-      </span>
-    );
-  }
-  return <span className="text-[var(--tarp-text-muted)]">Not assessed</span>;
 }
 
 interface CblSheetsViewProps {
@@ -234,7 +195,7 @@ export function CblSheetsView({
             CBL grading sheets
           </h1>
           <p className="text-sm text-[var(--tarp-text-muted)] mt-0.5">
-            Competency mastery outcomes from Canvas alongside your pinned CBL sheets and dashboards.
+            Gradebook letter grades, competency outcomes, and what-if assignment score testing for every class.
           </p>
         </div>
 
@@ -533,142 +494,14 @@ export function CblSheetsView({
           ) : (
             <div className="space-y-5">
               {displayedCourseSheets.map((sheet) => (
-                <section
+                <CblCourseCard
                   key={sheet.courseId}
-                  className="bg-[var(--tarp-surface)] border border-[var(--tarp-border)] rounded-xl overflow-hidden"
-                >
-                  {/* Course Sheet Header */}
-                  <div className="px-5 py-4 border-b border-[var(--tarp-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        aria-hidden="true"
-                        className="w-3 h-3 rounded-xs shrink-0"
-                        style={{ backgroundColor: sheet.courseColor }}
-                      />
-                      <div className="min-w-0">
-                        <h2 className="font-display text-base font-bold text-[var(--tarp-text)] truncate">
-                          {sheet.courseName}
-                        </h2>
-                        <p className="text-xs text-[var(--tarp-text-muted)] truncate mt-0.5">
-                          {[
-                            sheet.teacherName,
-                            sheet.currentScore !== null
-                              ? `Current: ${sheet.currentScore}%${sheet.currentGrade ? ` (${sheet.currentGrade})` : ''}`
-                              : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ') || 'Canvas Course'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openPinFormForCourse(sheet.courseId)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--tarp-text-secondary)] bg-[var(--tarp-surface-strong)] hover:opacity-90 transition-colors"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Pin CBL sheet</span>
-                      </button>
-
-                      {sheet.gradesUrl && (
-                        <a
-                          href={sheet.gradesUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--tarp-accent-text)] bg-[var(--tarp-accent-soft)] hover:opacity-90 transition-colors"
-                        >
-                          <span>Canvas Grades</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Discovered Module Links */}
-                  {sheet.discoveredLinks.length > 0 && (
-                    <div className="px-5 py-3 bg-[var(--tarp-surface-muted)] border-b border-[var(--tarp-border-subtle)] flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-medium text-[var(--tarp-text-secondary)] mr-1">
-                        Course CBL links:
-                      </span>
-                      {sheet.discoveredLinks.map((link) => (
-                        <a
-                          key={link.id}
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--tarp-surface)] border border-[var(--tarp-border)] text-[var(--tarp-accent-text)] hover:border-[var(--tarp-accent-border)] transition-colors"
-                        >
-                          <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate max-w-[220px]">{link.title}</span>
-                          <ExternalLink className="w-3 h-3 shrink-0" />
-                        </a>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Canvas Learning Mastery Outcomes Table */}
-                  {sheet.outcomes.length > 0 ? (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-[var(--tarp-border-subtle)] text-xs font-medium text-[var(--tarp-text-muted)]">
-                            <th className="py-2.5 px-5">Competency / Outcome</th>
-                            <th className="py-2.5 px-4 text-right whitespace-nowrap">Assessed</th>
-                            <th className="py-2.5 px-4 text-right whitespace-nowrap">Mastery</th>
-                            <th className="py-2.5 px-4 text-right whitespace-nowrap">Score</th>
-                            <th className="py-2.5 px-5 text-right whitespace-nowrap">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--tarp-border-subtle)] text-sm">
-                          {sheet.outcomes.map((outcome) => (
-                            <tr
-                              key={outcome.id}
-                              className="hover:bg-[var(--tarp-surface-muted)] transition-colors"
-                            >
-                              <td className="tarp-row py-2.5 px-5">
-                                <p className="font-medium text-[var(--tarp-text)]">
-                                  {outcome.title}
-                                </p>
-                                {outcome.description && (
-                                  <p className="text-xs text-[var(--tarp-text-muted)] line-clamp-1 mt-0.5">
-                                    {outcome.description}
-                                  </p>
-                                )}
-                              </td>
-                              <td className="tarp-row py-2.5 px-4 text-right font-mono tabular-nums text-xs text-[var(--tarp-text-muted)]">
-                                {outcome.assessmentsCount}
-                              </td>
-                              <td className="tarp-row py-2.5 px-4 text-right font-mono tabular-nums text-xs text-[var(--tarp-text-muted)]">
-                                {outcome.masteryPoints !== null
-                                  ? `${outcome.masteryPoints}${outcome.pointsPossible ? `/${outcome.pointsPossible}` : ''}`
-                                  : '—'}
-                              </td>
-                              <td className="tarp-row py-2.5 px-4 text-right font-mono tabular-nums font-semibold text-[var(--tarp-text)]">
-                                {outcome.score !== null
-                                  ? outcome.pointsPossible !== null
-                                    ? `${outcome.score.toFixed(1)}/${outcome.pointsPossible}`
-                                    : outcome.score.toFixed(1)
-                                  : '—'}
-                              </td>
-                              <td className="tarp-row py-2.5 px-5 text-right text-xs whitespace-nowrap">
-                                <OutcomeStatusText status={outcome.status} />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <div className="px-5 py-4 text-xs text-[var(--tarp-text-muted)] flex flex-wrap items-center justify-between gap-2">
-                      <span>
-                        Canvas Learning Mastery outcomes are not published for this course. Use{' '}
-                        <strong>Canvas Grades</strong> or pin your teacher&apos;s Google Sheet CBL tracker above.
-                      </span>
-                    </div>
-                  )}
-                </section>
+                  sheet={sheet}
+                  course={courseNameMap.get(sheet.courseId)}
+                  courseAssignments={assignments.filter((a) => a.courseId === sheet.courseId)}
+                  defaultSimulatorOpen={Boolean(selectedCourseId)}
+                  onPinSheetForCourse={(cid) => openPinFormForCourse(cid)}
+                />
               ))}
             </div>
           )}

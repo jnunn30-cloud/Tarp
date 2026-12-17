@@ -21,6 +21,7 @@ import {
 import { validateCanvasBaseUrl, validateCanvasIcsUrl } from './server/urlGuard.ts';
 import {
   getCohereTutorStatus,
+  logCohereStartupStatus,
   streamCohereTutorReply,
   type TutorAssignmentContext,
   type TutorHelpMode,
@@ -551,6 +552,12 @@ async function streamTutorSseResponse(
         ? anyErr.message
         : `Unable to get a response from ${providerLabel} right now.`;
 
+    if (!hasCuratedStatus) {
+      console.error(`[${providerLabel.toLowerCase()}-tutor] Unexpected stream error:`, {
+        message: anyErr?.message || 'Unknown error',
+      });
+    }
+
     if (!res.headersSent) {
       res.status(statusCode).json({ error: message });
     } else if (!clientClosed) {
@@ -638,6 +645,7 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Tarp server listening on http://0.0.0.0:${PORT}`);
+    logCohereStartupStatus();
   });
 }
 

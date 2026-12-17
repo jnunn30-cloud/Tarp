@@ -417,7 +417,7 @@ export function ClassSummaryView({
                         </button>
                       </td>
                       <td className="tarp-row py-2.5 px-4 text-right whitespace-nowrap">
-                        {s.gradeInfo.percent !== null ? (
+                        {s.gradeInfo.percent !== null || s.gradeInfo.letter !== null ? (
                           <div>
                             <span
                               className={`font-mono tabular-nums font-semibold ${
@@ -426,8 +426,9 @@ export function ClassSummaryView({
                                   : 'text-[var(--tarp-text)]'
                               }`}
                             >
-                              {s.gradeInfo.percent}%
-                              {s.gradeInfo.letter ? ` (${s.gradeInfo.letter})` : ''}
+                              {s.gradeInfo.percent !== null
+                                ? `${s.gradeInfo.percent}%${s.gradeInfo.letter ? ` (${s.gradeInfo.letter})` : ''}`
+                                : s.gradeInfo.letter}
                             </span>
                             <p className="text-[11px] text-[var(--tarp-text-muted)]">
                               {s.gradeInfo.cblScoreText
@@ -437,7 +438,7 @@ export function ClassSummaryView({
                           </div>
                         ) : (
                           <span className="text-xs text-[var(--tarp-text-muted)]">
-                            No grades posted
+                            Not posted
                           </span>
                         )}
                       </td>
@@ -549,7 +550,7 @@ export function ClassSummaryView({
                         )}
                         <span
                           className={`text-sm font-mono font-semibold tabular-nums ${
-                            gradeInfo.percent === null
+                            gradeInfo.percent === null && gradeInfo.letter === null
                               ? 'text-[var(--tarp-text-muted)] font-normal'
                               : gradeIsLow
                                 ? 'text-red-700 dark:text-red-400'
@@ -560,7 +561,9 @@ export function ClassSummaryView({
                             ? `Avg: ${gradeInfo.percent}%${
                                 gradeInfo.letter ? ` (${gradeInfo.letter})` : ''
                               }`
-                            : 'Avg: —'}
+                            : gradeInfo.letter
+                              ? `Grade: ${gradeInfo.letter}`
+                              : 'Grade: Not posted'}
                         </span>
                       </div>
 
@@ -719,6 +722,14 @@ export function ClassSummaryView({
                                   </span>
                                 </div>
                                 <div className="pl-6 flex flex-wrap items-center gap-1.5 text-xs text-[var(--tarp-text-muted)] mt-0.5">
+                                  {item.status === 'missing' && (
+                                    <>
+                                      <span className="text-red-700 dark:text-red-400 font-medium">
+                                        {item.isIncomplete ? 'Missing / Incomplete' : 'Missing'}
+                                      </span>
+                                      <span aria-hidden="true">·</span>
+                                    </>
+                                  )}
                                   <span
                                     title={exactDue}
                                     className="font-mono tabular-nums text-red-700 dark:text-red-400 font-medium"
@@ -731,7 +742,9 @@ export function ClassSummaryView({
                                     <>
                                       <span aria-hidden="true">·</span>
                                       <span className="tabular-nums font-medium text-[var(--tarp-text-secondary)]">
-                                        {item.pointsPossible} pts
+                                        {item.score !== null
+                                          ? `${item.score}/${item.pointsPossible} pts`
+                                          : `${item.pointsPossible} pts`}
                                       </span>
                                     </>
                                   )}
@@ -751,7 +764,7 @@ export function ClassSummaryView({
                                     onClick={() => onOpenTurnIn(item)}
                                     className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)] transition-colors whitespace-nowrap"
                                   >
-                                    Turn in
+                                    {item.isIncomplete ? 'Resubmit' : 'Turn in'}
                                   </button>
                                 )}
                                 {item.htmlUrl && (

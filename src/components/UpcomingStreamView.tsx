@@ -452,8 +452,8 @@ export function UpcomingStreamView({
                                 </span>
                               ) : item.status === 'missing' ? (
                                 <span className="inline-flex items-center gap-1 text-red-700 dark:text-red-400 font-medium">
-                                  <AlertCircle className="w-3 h-3" />
-                                  <span>Missing</span>
+                                  <AlertCircle className="w-3 h-3 shrink-0" />
+                                  <span>{item.isIncomplete ? 'Missing / Incomplete' : 'Missing'}</span>
                                 </span>
                               ) : item.status === 'past_due' ? (
                                 <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-medium">
@@ -480,7 +480,9 @@ export function UpcomingStreamView({
                                   : 'bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)]'
                               }`}
                             >
-                              {item.status === 'submitted' || item.status === 'graded'
+                              {item.status === 'submitted' ||
+                              item.status === 'graded' ||
+                              item.isIncomplete
                                 ? 'Resubmit'
                                 : 'Turn in'}
                             </button>

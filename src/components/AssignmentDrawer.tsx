@@ -19,6 +19,9 @@ import {
   Sparkles,
   FileCheck2,
   Mail,
+  UserPlus,
+  BellOff,
+  AlertTriangle,
 } from 'lucide-react';
 import type {
   CanvasAssignment,
@@ -32,7 +35,15 @@ import {
 } from '../utils/dateBuckets.ts';
 import { estimateAssignmentTime } from '../utils/assignmentTimeEstimate.ts';
 import { useNowTick } from '../hooks/useNowTick.ts';
-import type { TeacherContact } from '../utils/teacherContacts.ts';
+import { isValidEmailAddress, type TeacherContact } from '../utils/teacherContacts.ts';
+import { hasGmailAccessToken, type GmailAuthState } from '../utils/gmailClient.ts';
+import {
+  extractGoogleDriveFiles,
+  shareGoogleFilesAsEditorWithoutEmail,
+  type DetectedGoogleDriveFile,
+  type ShareDriveFileResult,
+} from '../utils/googleDriveShare.ts';
+import { GoogleSignInButton } from './GoogleSignInButton.tsx';
 
 type DirectSubmissionType =
   | 'online_upload'
@@ -53,6 +64,12 @@ interface AssignmentDrawerProps {
   onAskTutor?: (assignment: CanvasAssignment) => void;
   onGradeWork?: (assignment: CanvasAssignment) => void;
   teacherContact?: TeacherContact;
+  courseTeacherName?: string;
+  onSaveTeacherContact?: (courseId: string, contact: TeacherContact) => void;
+  gmailAuth?: GmailAuthState;
+  isSigningInGmail?: boolean;
+  gmailAuthError?: string | null;
+  onSignInGmail?: () => Promise<void>;
   onRequestExtension?: (assignment: CanvasAssignment) => void;
 }
 
@@ -75,6 +92,12 @@ export function AssignmentDrawer({
   onAskTutor,
   onGradeWork,
   teacherContact,
+  courseTeacherName,
+  onSaveTeacherContact,
+  gmailAuth,
+  isSigningInGmail = false,
+  gmailAuthError,
+  onSignInGmail,
   onRequestExtension,
 }: AssignmentDrawerProps) {
   const supportedTypes = useMemo<DirectSubmissionType[]>(() => {
@@ -100,9 +123,37 @@ export function AssignmentDrawer({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [justSubmitted, setJustSubmitted] = useState(false);
 
+  const [autoShareTeacher, setAutoShareTeacher] = useState(true);
+  const [shareTeacherEmail, setShareTeacherEmail] = useState('');
+  const [saveTeacherEmailToClass, setSaveTeacherEmailToClass] = useState(true);
+  const [confirmingDriveShare, setConfirmingDriveShare] = useState(false);
+  const [driveShareOutcome, setDriveShareOutcome] = useState<{
+    teacherEmail: string;
+    results: ShareDriveFileResult[];
+  } | null>(null);
+  const [driveShareError, setDriveShareError] = useState<string | null>(null);
+  const [pendingRetryShare, setPendingRetryShare] = useState<{
+    files: DetectedGoogleDriveFile[];
+    teacherEmail: string;
+  } | null>(null);
+  const [isRetryingShare, setIsRetryingShare] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const yourWorkRef = useRef<HTMLElement | null>(null);
   const now = useNowTick();
+
+  const detectedGoogleFiles = useMemo(() => {
+    const chunks: string[] = [];
+    if (activeSubType === 'online_url') {
+      chunks.push(urlInput);
+    } else if (activeSubType === 'online_text_entry' || activeSubType === 'discussion_topic') {
+      chunks.push(bodyText);
+    }
+    if (activeSubType !== 'discussion_topic' && commentText.trim()) {
+      chunks.push(commentText);
+    }
+    return extractGoogleDriveFiles(chunks.join('\n'));
+  }, [activeSubType, urlInput, bodyText, commentText]);
 
   useEffect(() => {
     if (!assignment) return;
@@ -114,12 +165,26 @@ export function AssignmentDrawer({
     setSubmitError(null);
     setSubmitStepLabel('');
     setJustSubmitted(false);
+    setAutoShareTeacher(true);
+    setShareTeacherEmail(teacherContact?.email ?? '');
+    setSaveTeacherEmailToClass(true);
+    setConfirmingDriveShare(false);
+    setDriveShareOutcome(null);
+    setDriveShareError(null);
+    setPendingRetryShare(null);
+    setIsRetryingShare(false);
     if (focusSubmitSection) {
       requestAnimationFrame(() => {
         yourWorkRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       });
     }
   }, [assignment?.id, supportedTypes, focusSubmitSection]);
+
+  useEffect(() => {
+    if (teacherContact?.email && !shareTeacherEmail) {
+      setShareTeacherEmail(teacherContact.email);
+    }
+  }, [teacherContact?.email]);
 
   useEffect(() => {
     if (!assignment) return;
@@ -167,13 +232,25 @@ export function AssignmentDrawer({
     setSelectedFiles((prev) => prev.filter((_, idx) => idx !== index));
   }
 
-  async function handleSubmitWork(e: FormEvent) {
-    e.preventDefault();
+  const googleReady = Boolean(gmailAuth?.signedIn && hasGmailAccessToken());
+  const trimmedTeacherEmail = shareTeacherEmail.trim();
+  const teacherEmailValid = isValidEmailAddress(trimmedTeacherEmail);
+  const teacherEmailDiffers =
+    teacherEmailValid && trimmedTeacherEmail !== (teacherContact?.email ?? '');
+
+  async function executeSubmission(options: { shouldShareWithTeacher: boolean }) {
     if (!assignment || !canDirectSubmit) return;
+
+    const filesToShare = options.shouldShareWithTeacher ? [...detectedGoogleFiles] : [];
+    const targetEmail = trimmedTeacherEmail;
 
     setIsSubmitting(true);
     setSubmitError(null);
     setJustSubmitted(false);
+    setDriveShareOutcome(null);
+    setDriveShareError(null);
+    setPendingRetryShare(null);
+    setConfirmingDriveShare(false);
 
     try {
       let uploadedFileIds: number[] | undefined;
@@ -251,18 +328,122 @@ export function AssignmentDrawer({
         throw new Error(submitJson.error || 'Could not submit assignment to Canvas.');
       }
 
+      if (
+        options.shouldShareWithTeacher &&
+        saveTeacherEmailToClass &&
+        teacherEmailDiffers &&
+        onSaveTeacherContact
+      ) {
+        onSaveTeacherContact(assignment.courseId, {
+          teacherName: teacherContact?.teacherName || courseTeacherName || '',
+          email: targetEmail,
+        });
+      }
+
       setSelectedFiles([]);
       setBodyText('');
       setUrlInput('');
       setCommentText('');
       setJustSubmitted(true);
       onSubmissionSuccess(submitJson.result);
+
+      if (options.shouldShareWithTeacher && filesToShare.length > 0) {
+        setSubmitStepLabel('Adding teacher as Editor (no Gmail alert)...');
+        try {
+          const results = await shareGoogleFilesAsEditorWithoutEmail({
+            files: filesToShare,
+            teacherEmail: targetEmail,
+          });
+          setDriveShareOutcome({
+            teacherEmail: targetEmail,
+            results,
+          });
+        } catch (shareErr) {
+          setDriveShareError(
+            shareErr instanceof Error
+              ? shareErr.message
+              : 'Turned in on Canvas, but failed to add your teacher as an editor.'
+          );
+          setPendingRetryShare({
+            files: filesToShare,
+            teacherEmail: targetEmail,
+          });
+        }
+      }
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Failed to turn in assignment.');
     } finally {
       setIsSubmitting(false);
       setSubmitStepLabel('');
     }
+  }
+
+  async function handleRetryDriveShare() {
+    if (!pendingRetryShare) return;
+    setIsRetryingShare(true);
+    setDriveShareError(null);
+    try {
+      const results = await shareGoogleFilesAsEditorWithoutEmail({
+        files: pendingRetryShare.files,
+        teacherEmail: pendingRetryShare.teacherEmail,
+      });
+      setDriveShareOutcome({
+        teacherEmail: pendingRetryShare.teacherEmail,
+        results,
+      });
+      setPendingRetryShare(null);
+    } catch (err) {
+      setDriveShareError(
+        err instanceof Error
+          ? err.message
+          : 'Could not add teacher as Editor on Google Drive.'
+      );
+    } finally {
+      setIsRetryingShare(false);
+    }
+  }
+
+  async function handleSubmitWork(e: FormEvent) {
+    e.preventDefault();
+    if (!assignment || !canDirectSubmit) return;
+
+    setSubmitError(null);
+    setDriveShareError(null);
+
+    if (activeSubType === 'online_upload' && selectedFiles.length === 0) {
+      setSubmitError('Attach at least one file before turning in.');
+      return;
+    }
+    if (activeSubType === 'online_url' && !urlInput.trim()) {
+      setSubmitError('Paste a URL before turning in.');
+      return;
+    }
+    if (
+      (activeSubType === 'online_text_entry' || activeSubType === 'discussion_topic') &&
+      !bodyText.trim()
+    ) {
+      setSubmitError('Write or paste your response before turning in.');
+      return;
+    }
+
+    if (autoShareTeacher && detectedGoogleFiles.length > 0) {
+      if (!teacherEmailValid) {
+        setSubmitError(
+          'Enter a valid teacher email address to add them as an Editor, or uncheck auto-share.'
+        );
+        return;
+      }
+      if (!googleReady) {
+        setSubmitError(
+          'Sign in with Google above to add your teacher as an Editor, or uncheck auto-share.'
+        );
+        return;
+      }
+      setConfirmingDriveShare(true);
+      return;
+    }
+
+    await executeSubmission({ shouldShareWithTeacher: false });
   }
 
   return (
@@ -384,10 +565,16 @@ export function AssignmentDrawer({
                   <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
                   <div>
                     <p className="text-sm font-semibold text-red-800 dark:text-red-300">
-                      Missing in Canvas
+                      {assignment.isIncomplete ? 'Missing / Incomplete' : 'Missing in Canvas'}
                     </p>
                     <p className="text-xs text-[var(--tarp-text-muted)]">
-                      Flagged as missing with no submission recorded
+                      {assignment.isIncomplete
+                        ? assignment.score !== null
+                          ? `Submission attached, graded 25% or lower${assignment.grade ? ` (${assignment.grade})` : ''}`
+                          : 'Flagged as missing with a submission or attachment on file'
+                        : assignment.score !== null
+                          ? `Graded 25% or lower${assignment.grade ? ` (${assignment.grade})` : ''} · Classified as missing`
+                          : 'Flagged as missing with no submission recorded'}
                     </p>
                   </div>
                 </>
@@ -621,7 +808,11 @@ export function AssignmentDrawer({
                       id="canvas-text-entry"
                       rows={5}
                       value={bodyText}
-                      onChange={(e) => setBodyText(e.target.value)}
+                      onChange={(e) => {
+                        setBodyText(e.target.value);
+                        setConfirmingDriveShare(false);
+                        setSubmitError(null);
+                      }}
                       placeholder={
                         activeSubType === 'discussion_topic'
                           ? 'Write your reply to post to this Canvas discussion...'
@@ -638,13 +829,17 @@ export function AssignmentDrawer({
                       htmlFor="canvas-url-entry"
                       className="block text-xs font-medium text-[var(--tarp-text-secondary)] mb-1.5"
                     >
-                      Website or shared document URL
+                      Website or Google Docs / Slides URL
                     </label>
                     <input
                       id="canvas-url-entry"
                       type="url"
                       value={urlInput}
-                      onChange={(e) => setUrlInput(e.target.value)}
+                      onChange={(e) => {
+                        setUrlInput(e.target.value);
+                        setConfirmingDriveShare(false);
+                        setSubmitError(null);
+                      }}
                       placeholder="https://docs.google.com/..."
                       className="w-full px-3 py-2 text-sm bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border-strong)] rounded-lg text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)]"
                     />
@@ -670,6 +865,167 @@ export function AssignmentDrawer({
                   </div>
                 )}
 
+                {/* Automatic Google Docs / Slides Teacher Editor Sharing */}
+                {detectedGoogleFiles.length > 0 && (
+                  <div className="p-3.5 rounded-xl bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border-strong)] space-y-3">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <label className="flex items-start gap-2.5 cursor-pointer select-none min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={autoShareTeacher}
+                          onChange={(e) => {
+                            setAutoShareTeacher(e.target.checked);
+                            setConfirmingDriveShare(false);
+                            setSubmitError(null);
+                          }}
+                          className="mt-0.5 h-4 w-4 rounded accent-[var(--tarp-accent)] shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <span className="text-xs font-semibold text-[var(--tarp-text)] flex items-center gap-1.5">
+                            <UserPlus className="w-3.5 h-3.5 text-[var(--tarp-accent-text)] shrink-0" />
+                            <span>Add teacher as Editor automatically</span>
+                          </span>
+                          <p className="text-xs text-[var(--tarp-text-muted)] mt-0.5 flex items-center gap-1">
+                            <BellOff className="w-3 h-3 shrink-0" />
+                            <span>Grants Editor access silently without sending a Gmail alert</span>
+                          </p>
+                        </div>
+                      </label>
+                    </div>
+
+                    <div className="text-xs text-[var(--tarp-text-secondary)] space-y-1">
+                      {detectedGoogleFiles.map((file) => (
+                        <div
+                          key={file.fileId}
+                          className="px-2.5 py-1.5 rounded-md bg-[var(--tarp-surface)] border border-[var(--tarp-border)] flex items-center justify-between gap-2"
+                        >
+                          <span className="font-medium text-[var(--tarp-text)] shrink-0">
+                            {file.kind}
+                          </span>
+                          <span className="font-mono text-[var(--tarp-text-muted)] truncate">
+                            {file.fileId}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {autoShareTeacher && (
+                      <div className="space-y-2.5 pt-1 border-t border-[var(--tarp-border-subtle)]">
+                        <div>
+                          <label
+                            htmlFor="drawer-share-teacher-email"
+                            className="block text-xs font-medium text-[var(--tarp-text-secondary)] mb-1"
+                          >
+                            Teacher Google email
+                          </label>
+                          <input
+                            id="drawer-share-teacher-email"
+                            type="email"
+                            value={shareTeacherEmail}
+                            onChange={(e) => {
+                              setShareTeacherEmail(e.target.value);
+                              setConfirmingDriveShare(false);
+                              setSubmitError(null);
+                            }}
+                            placeholder="teacher@school.edu"
+                            className="w-full px-3 py-1.5 text-sm bg-[var(--tarp-surface)] border border-[var(--tarp-border-strong)] rounded-lg text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)]"
+                          />
+                        </div>
+
+                        {teacherEmailDiffers && onSaveTeacherContact && (
+                          <label className="inline-flex items-center gap-2 text-xs text-[var(--tarp-text-secondary)] cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={saveTeacherEmailToClass}
+                              onChange={(e) => setSaveTeacherEmailToClass(e.target.checked)}
+                              className="h-3.5 w-3.5 rounded accent-[var(--tarp-accent)]"
+                            />
+                            <span>Save teacher email for {assignment.courseName}</span>
+                          </label>
+                        )}
+
+                        {!googleReady && onSignInGmail && (
+                          <div className="pt-1 space-y-2">
+                            <p className="text-xs text-[var(--tarp-text-muted)]">
+                              Connect your Google account so Tarp can add your teacher as an Editor.
+                            </p>
+                            <GoogleSignInButton
+                              onClick={() => void onSignInGmail()}
+                              disabled={isSigningInGmail}
+                            />
+                            {gmailAuthError && (
+                              <p className="text-xs text-red-700 dark:text-red-400">
+                                {gmailAuthError}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {googleReady && gmailAuth?.email && (
+                          <p className="text-xs text-emerald-700 dark:text-emerald-400">
+                            Google connected as {gmailAuth.email}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Explicit Confirmation Before Mutating Drive Permissions */}
+                {confirmingDriveShare && detectedGoogleFiles.length > 0 && (
+                  <div
+                    role="region"
+                    aria-label="Confirm Google Drive permission change"
+                    className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 space-y-3"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div className="text-xs text-amber-950 dark:text-amber-100 space-y-1">
+                        <p className="font-semibold">
+                          Confirm adding {trimmedTeacherEmail} as Editor
+                        </p>
+                        <p className="text-amber-800 dark:text-amber-300 leading-relaxed">
+                          Turning in will update sharing on{' '}
+                          {detectedGoogleFiles.map((f) => f.kind).join(', ')} to grant Editor access to{' '}
+                          <span className="font-semibold">{trimmedTeacherEmail}</span>. No Gmail notification email will be sent.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => void executeSubmission({ shouldShareWithTeacher: true })}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)] disabled:opacity-60 transition-colors"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>
+                          {isSubmitting ? submitStepLabel || 'Submitting...' : 'Confirm, Turn In & Share'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => void executeSubmission({ shouldShareWithTeacher: false })}
+                        className="px-3 py-2 rounded-lg text-xs font-medium bg-[var(--tarp-surface)] border border-[var(--tarp-border-strong)] text-[var(--tarp-text)] hover:bg-[var(--tarp-surface-strong)] disabled:opacity-60 transition-colors"
+                      >
+                        Turn in without sharing
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => setConfirmingDriveShare(false)}
+                        className="px-2.5 py-2 rounded-lg text-xs font-medium text-[var(--tarp-text-muted)] hover:text-[var(--tarp-text)] disabled:opacity-60"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {submitError && (
                   <div
                     role="alert"
@@ -682,26 +1038,62 @@ export function AssignmentDrawer({
                 {justSubmitted && (
                   <div
                     role="status"
-                    className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-xs text-emerald-800 dark:text-emerald-300 font-medium"
+                    className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-xs text-emerald-800 dark:text-emerald-300 font-medium space-y-1"
                   >
-                    Turned in! Your submission has been recorded on Canvas.
+                    <p>Turned in! Your submission has been recorded on Canvas.</p>
+                    {driveShareOutcome && (
+                      <p className="font-normal">
+                        {driveShareOutcome.results.every((r) => r.status === 'already_editor')
+                          ? `${driveShareOutcome.teacherEmail} already has Editor access on your ${driveShareOutcome.results.map((r) => r.kind).join(', ')}.`
+                          : `Added ${driveShareOutcome.teacherEmail} as Editor on your ${driveShareOutcome.results.map((r) => r.kind).join(', ')} with no Gmail notification sent.`}
+                      </p>
+                    )}
                   </div>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-semibold bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)] disabled:opacity-60 transition-colors"
-                >
-                  <Send className="w-4 h-4" />
-                  <span>
-                    {isSubmitting
-                      ? submitStepLabel || 'Submitting...'
-                      : assignment.status === 'submitted' || assignment.status === 'graded'
-                        ? 'Resubmit on Canvas'
-                        : 'Turn in'}
-                  </span>
-                </button>
+                {driveShareError && pendingRetryShare && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-900 dark:text-amber-200 space-y-2.5"
+                  >
+                    <p>{driveShareError}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!googleReady && onSignInGmail ? (
+                        <GoogleSignInButton
+                          onClick={() => void onSignInGmail()}
+                          disabled={isSigningInGmail}
+                        />
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={isRetryingShare || !googleReady}
+                        onClick={() => void handleRetryDriveShare()}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--tarp-surface)] border border-[var(--tarp-border-strong)] text-[var(--tarp-text)] hover:bg-[var(--tarp-surface-strong)] disabled:opacity-50 transition-colors"
+                      >
+                        {isRetryingShare ? 'Sharing...' : 'Retry adding editor'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!confirmingDriveShare && (
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-semibold bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)] disabled:opacity-60 transition-colors"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>
+                      {isSubmitting
+                        ? submitStepLabel || 'Submitting...'
+                        : assignment.status === 'submitted' ||
+                            assignment.status === 'graded' ||
+                            assignment.isIncomplete
+                          ? 'Resubmit on Canvas'
+                          : 'Turn in'}
+                    </span>
+                  </button>
+                )}
               </form>
             )}
           </section>

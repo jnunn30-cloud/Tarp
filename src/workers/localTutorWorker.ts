@@ -29,6 +29,8 @@ type WorkerInbound =
       type: 'generate';
       requestId: string;
       modelSize?: LocalTutorModelSize;
+      maxNewTokens?: number;
+      temperature?: number;
       messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
     }
   | { type: 'abort' };
@@ -270,10 +272,19 @@ self.addEventListener('message', async (event: MessageEvent<WorkerInbound>) => {
         },
       });
 
+      const maxNewTokens =
+        typeof data.maxNewTokens === 'number' && Number.isFinite(data.maxNewTokens)
+          ? Math.max(64, Math.min(512, Math.round(data.maxNewTokens)))
+          : 320;
+      const temperature =
+        typeof data.temperature === 'number' && Number.isFinite(data.temperature)
+          ? Math.max(0.1, Math.min(1.0, data.temperature))
+          : 0.55;
+
       await generator(messages, {
-        max_new_tokens: 320,
+        max_new_tokens: maxNewTokens,
         do_sample: true,
-        temperature: 0.55,
+        temperature,
         top_p: 0.9,
         repetition_penalty: 1.1,
         streamer,

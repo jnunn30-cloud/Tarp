@@ -12,6 +12,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const SCOPES = [
   'https://www.googleapis.com/auth/gmail.send',
   'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/drive',
 ];
 
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
@@ -49,6 +50,14 @@ export interface GmailAuthState {
 
 export function hasGmailAccessToken(): boolean {
   return Boolean(cachedAccessToken);
+}
+
+export function getGoogleAccessToken(): string | null {
+  return cachedAccessToken;
+}
+
+export function clearGoogleAccessToken(): void {
+  cachedAccessToken = null;
 }
 
 export function initGmailAuth(onStateChange: (state: GmailAuthState) => void): () => void {

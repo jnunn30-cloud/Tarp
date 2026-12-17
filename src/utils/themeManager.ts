@@ -9,6 +9,7 @@ export type ThemeId =
 
 export type DefaultStartView =
   | 'command'
+  | 'todo'
   | 'upcoming'
   | 'classes'
   | 'notifications'
@@ -257,6 +258,7 @@ export const DEFAULT_PERSONALIZATION_SETTINGS: PersonalizationSettings = {
 const VALID_THEME_IDS = new Set<string>(THEMES.map((t) => t.id));
 const VALID_START_VIEWS = new Set<string>([
   'command',
+  'todo',
   'upcoming',
   'classes',
   'notifications',

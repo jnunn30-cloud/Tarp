@@ -47,25 +47,25 @@ const HELP_MODES: Array<{
   {
     id: 'guide',
     label: 'Step-by-step',
-    hint: 'Guides you with hints before giving answers',
+    hint: 'Guides you with hints so you solve it yourself',
     icon: Lightbulb,
   },
   {
     id: 'explain',
     label: 'Explain',
-    hint: 'Breaks concepts down in plain language',
+    hint: 'Answers questions and explains concepts in plain language',
     icon: BookOpen,
   },
   {
     id: 'quiz',
     label: 'Practice quiz',
-    hint: 'Tests your understanding with quick questions',
+    hint: 'Tests your understanding with quick practice questions',
     icon: HelpCircle,
   },
   {
     id: 'review',
     label: 'Check work',
-    hint: 'Reviews your draft or solution for gaps',
+    hint: 'Reviews your own draft or attempt without rewriting it for you',
     icon: CheckCheck,
   },
 ];
@@ -516,10 +516,15 @@ export function AiTutorView({
 
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok) {
-        let serverError = 'Unable to get a response from Cohere right now.';
+        let serverError = `Cohere backend returned HTTP ${res.status}.`;
         if (contentType.includes('application/json')) {
           const payload = (await res.json().catch(() => null)) as { error?: string } | null;
           if (payload?.error) serverError = payload.error;
+        } else {
+          const rawText = (await res.text().catch(() => '')).replace(/<[^>]+>/g, ' ').trim();
+          if (rawText) {
+            serverError = `${serverError} ${rawText.slice(0, 180)}`;
+          }
         }
         throw new Error(serverError);
       }
@@ -531,40 +536,56 @@ export function AiTutorView({
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let receivedAnyDelta = false;
+
+      const processEventBlock = (evt: string) => {
+        const lines = evt.split(/\r?\n/);
+        for (const line of lines) {
+          if (!line.startsWith('data:')) continue;
+          const rawJson = line.slice(5).trim();
+          if (!rawJson) continue;
+
+          let parsed: { delta?: string; done?: boolean; error?: string } | null = null;
+          try {
+            parsed = JSON.parse(rawJson) as { delta?: string; done?: boolean; error?: string };
+          } catch {
+            continue;
+          }
+
+          if (parsed.error) {
+            throw new Error(parsed.error);
+          }
+          if (typeof parsed.delta === 'string' && parsed.delta.length > 0) {
+            receivedAnyDelta = true;
+            const delta = parsed.delta;
+            setMessages((prev) =>
+              prev.map((m) => (m.id === modelMsgId ? { ...m, text: m.text + delta } : m))
+            );
+          }
+        }
+      };
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
 
-        const events = buffer.split('\n\n');
+        const events = buffer.split(/\r?\n\r?\n/);
         buffer = events.pop() ?? '';
 
         for (const evt of events) {
-          const lines = evt.split('\n');
-          for (const line of lines) {
-            if (!line.startsWith('data:')) continue;
-            const rawJson = line.slice(5).trim();
-            if (!rawJson) continue;
-
-            let parsed: { delta?: string; done?: boolean; error?: string } | null = null;
-            try {
-              parsed = JSON.parse(rawJson) as { delta?: string; done?: boolean; error?: string };
-            } catch {
-              continue;
-            }
-
-            if (parsed.error) {
-              throw new Error(parsed.error);
-            }
-            if (typeof parsed.delta === 'string' && parsed.delta.length > 0) {
-              const delta = parsed.delta;
-              setMessages((prev) =>
-                prev.map((m) => (m.id === modelMsgId ? { ...m, text: m.text + delta } : m))
-              );
-            }
-          }
+          processEventBlock(evt);
         }
+      }
+
+      if (buffer.trim()) {
+        processEventBlock(buffer);
+      }
+
+      if (!receivedAnyDelta) {
+        throw new Error(
+          'Cohere returned an empty response. Check COHERE_API_KEY and COHERE_MODEL in Render Environment Variables.'
+        );
       }
 
       setMessages((prev) => prev.filter((m) => !(m.id === modelMsgId && m.text.trim() === '')));
@@ -731,7 +752,7 @@ export function AiTutorView({
             </h1>
           </div>
           <p className="text-sm text-[var(--tarp-text-muted)] mt-0.5">
-            Free homework help, concept explanations, practice quizzes, and draft feedback.
+            Guided homework coaching, concept Q&amp;A, practice quizzes, and feedback on your own work.
           </p>
         </div>
 
@@ -982,8 +1003,8 @@ export function AiTutorView({
                 </h2>
                 <p className="text-sm text-[var(--tarp-text-muted)] leading-relaxed">
                   {selectedAssignment
-                    ? 'The assignment instructions are loaded for context. Type a question below to get started.'
-                    : 'Type any math, science, writing, coding, or history question below to ask Robert.'}
+                    ? 'The assignment instructions are loaded for context. Robert won’t do the assignment for you, but can explain concepts, give step-by-step hints, or review your attempt.'
+                    : 'Ask any question, work through a concept, or share your own attempt below for Robert to review.'}
                 </p>
               </div>
             </div>
@@ -1092,8 +1113,8 @@ export function AiTutorView({
               onKeyDown={handleKeyDown}
               placeholder={
                 selectedAssignment
-                  ? `Ask about "${selectedAssignment.title}"...`
-                  : 'Ask a homework question, paste a problem, or ask for a practice quiz...'
+                  ? `Ask a question or share your attempt for "${selectedAssignment.title}"...`
+                  : 'Ask any question, share what you’ve tried so far, or ask for a practice quiz...'
               }
               aria-label="Message Robert"
               className="flex-1 resize-none px-3.5 py-2.5 rounded-lg text-sm bg-[var(--tarp-surface)] border border-[var(--tarp-border-strong)] text-[var(--tarp-text)] placeholder:text-[var(--tarp-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)]"

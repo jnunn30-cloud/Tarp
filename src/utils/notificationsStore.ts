@@ -201,7 +201,7 @@ export function reconcileGradedNotifications(
           grade: item.grade,
           previousScore: prev.score,
           previousGrade: prev.grade,
-          isScoreUpdate: prev.status === 'graded' && scoreChanged,
+          isScoreUpdate: (prev.status === 'graded' || prev.score !== null) && scoreChanged,
           timestampIso: item.gradedAt ?? nowIso,
           htmlUrl: item.htmlUrl,
         });

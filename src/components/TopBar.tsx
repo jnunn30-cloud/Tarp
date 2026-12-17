@@ -15,6 +15,7 @@ import {
 
 export type WorkspaceView =
   | 'command'
+  | 'todo'
   | 'upcoming'
   | 'classes'
   | 'course'
@@ -91,6 +92,7 @@ export function TopBar({
   const primaryTabs: Array<{ id: WorkspaceView; label: string; mobileLabel: string }> = connected
     ? [
         { id: 'command', label: 'Command Center', mobileLabel: 'Home' },
+        { id: 'todo', label: 'To-Do', mobileLabel: 'To-Do' },
         { id: 'upcoming', label: 'Upcoming', mobileLabel: 'Upcoming' },
         { id: 'classes', label: 'Classes', mobileLabel: 'Classes' },
         { id: 'notifications', label: 'Notifications', mobileLabel: 'Alerts' },
@@ -98,6 +100,7 @@ export function TopBar({
       ]
     : [
         { id: 'command', label: 'Home', mobileLabel: 'Home' },
+        { id: 'todo', label: 'To-Do', mobileLabel: 'To-Do' },
         { id: 'tutor', label: 'Robert', mobileLabel: 'Robert' },
         { id: 'grader', label: 'Work Grader', mobileLabel: 'Grader' },
       ];
@@ -187,7 +190,7 @@ export function TopBar({
         </button>
 
         {/* Zone 2: Commonly used direct tabs + organized dropdown menus */}
-        <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-6 h-full">
+        <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-4 xl:gap-6 h-full">
           {primaryTabs.map((item) => {
             const active = isTabActive(item.id);
             const showMissingOnUpcoming =

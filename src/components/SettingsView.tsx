@@ -410,12 +410,12 @@ export function SettingsView({
           <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-medium text-[var(--tarp-text)]">
-                Google account for teacher emails &amp; extensions
+                Google account for Gmail &amp; Google Drive sharing
               </p>
               <p className="text-xs text-[var(--tarp-text-muted)] mt-0.5">
                 {gmailAuth.signedIn
-                  ? `Connected as ${gmailAuth.email}. Checks for incoming teacher emails and sends extension requests after confirmation.`
-                  : 'Sign in with Google to detect incoming teacher emails in Notifications and send extension requests.'}
+                  ? `Connected as ${gmailAuth.email}. Checks teacher emails, sends extension requests, and adds teachers as editors on submitted Google Docs/Slides without Gmail alerts.`
+                  : 'Sign in with Google to check teacher emails, send extension requests, and share submitted Google Docs/Slides with teachers as editors silently.'}
               </p>
             </div>
 
@@ -712,6 +712,7 @@ export function SettingsView({
               className="px-3 py-1.5 rounded-lg text-sm bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border)] text-[var(--tarp-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)] shrink-0"
             >
               <option value="command">Command Center</option>
+              <option value="todo">Daily To-Do List</option>
               <option value="upcoming">Upcoming</option>
               <option value="classes">Classes</option>
               <option value="notifications">Notifications</option>

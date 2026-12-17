@@ -34,7 +34,6 @@ interface WorkGraderViewProps {
   selectedAssignmentId: string | null;
   onSelectAssignmentId: (id: string | null) => void;
   connected: boolean;
-  defaultModelSize?: 'fast' | 'balanced';
   onAskTutor: (assignmentId: string | null) => void;
   onOpenAssignment?: (assignment: CanvasAssignment) => void;
 }
@@ -75,7 +74,6 @@ export function WorkGraderView({
   selectedAssignmentId,
   onSelectAssignmentId,
   connected,
-  defaultModelSize = 'fast',
   onAskTutor,
   onOpenAssignment,
 }: WorkGraderViewProps) {
@@ -291,7 +289,7 @@ export function WorkGraderView({
         cleanup();
         worker.terminate();
         workerRef.current = null;
-        reject(new Error('On-device AI stopped while grading. Try closing extra tabs or switching to the Fast model.'));
+        reject(new Error('The 130 MB on-device AI stopped while grading. Try closing extra tabs and trying again.'));
       };
 
       worker.addEventListener('message', onMessage);
@@ -299,7 +297,7 @@ export function WorkGraderView({
       worker.postMessage({
         type: 'generate',
         requestId,
-        modelSize: defaultModelSize,
+        modelSize: 'fast',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt.slice(0, 6500) },
@@ -424,7 +422,7 @@ export function WorkGraderView({
 
         <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--tarp-surface-strong)] border border-[var(--tarp-border)] text-[var(--tarp-text-secondary)] self-start sm:self-auto">
           <Cpu className="w-3.5 h-3.5 shrink-0 text-[var(--tarp-accent-text)]" />
-          <span>Free On-Device AI</span>
+          <span>On-Device AI (~130 MB)</span>
         </div>
       </div>
 

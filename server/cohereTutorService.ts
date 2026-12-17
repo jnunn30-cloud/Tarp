@@ -1,4 +1,10 @@
 import fs from 'node:fs';
+import {
+  CohereClientV2,
+  CohereError,
+  CohereTimeoutError,
+  type Cohere,
+} from 'cohere-ai';
 
 export type TutorHelpMode = 'guide' | 'explain' | 'quiz' | 'review';
 
@@ -13,51 +19,6 @@ export interface TutorAssignmentContext {
   dueAt?: string | null;
   pointsPossible?: number | null;
   instructions?: string;
-}
-
-function buildTutorSystemInstruction(
-  mode: TutorHelpMode,
-  context?: TutorAssignmentContext
-): string {
-  const modeGuidance: Record<TutorHelpMode, string> = {
-    guide:
-      'Use a supportive Socratic step-by-step approach: break problems into small, clear steps, give hints first, and end with a quick check-in question unless the student explicitly asks for a full worked example.',
-    explain:
-      'Explain concepts in clear, friendly, everyday language using concrete examples and simple analogies. Keep explanations structured with short paragraphs or bullet points.',
-    quiz:
-      'Act as a practice coach: give 1 to 3 targeted practice questions at an appropriate difficulty level. Wait for the student to answer before revealing solutions, or grade their previous answer clearly with encouragement.',
-    review:
-      'Review the student’s draft, work, or reasoning constructively: point out what works well, identify specific errors or gaps, and suggest concrete improvements without rewriting everything for them unless asked.',
-  };
-
-  const lines: string[] = [
-    'You are Robert, a friendly, patient, and encouraging academic tutor for high school and college students.',
-    modeGuidance[mode],
-    'Keep responses concise, clear, and easy to read (aim for 75-200 words unless a longer breakdown is genuinely needed).',
-    'Format math clearly with plain readable expressions or Unicode symbols (like x = 6, 2^2, sqrt(x)) instead of raw LaTeX delimiters like \\[ \\] or \\( \\). try to make the symbols you use as simple and easy to understand as possible',
-    'Never fabricate grades, Canvas deadlines, or external citations. If something in the prompt is ambiguous, ask one brief clarifying question.',
-  ];
-
-  if (context && (context.courseName || context.assignmentTitle || context.instructions)) {
-    lines.push('\nActive Canvas Context:');
-    if (context.courseName) {
-      lines.push(`- Class: ${context.courseName.slice(0, 140)}`);
-    }
-    if (context.assignmentTitle) {
-      lines.push(`- Assignment: ${context.assignmentTitle.slice(0, 200)}`);
-    }
-    if (context.dueAt) {
-      lines.push(`- Due date: ${context.dueAt.slice(0, 60)}`);
-    }
-    if (typeof context.pointsPossible === 'number') {
-      lines.push(`- Points possible: ${context.pointsPossible}`);
-    }
-    if (context.instructions && context.instructions.trim()) {
-      lines.push(`- Assignment instructions:\n${context.instructions.trim().slice(0, 2500)}`);
-    }
-  }
-
-  return lines.join('\n');
 }
 
 export interface CohereTutorChatInput {
@@ -78,21 +39,18 @@ interface ResolvedCohereKey {
   source: 'env:COHERE_API_KEY' | 'secret-file' | 'none';
 }
 
-interface CohereMessageItem {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
-}
-
-const COHERE_CHAT_URL = 'https://api.cohere.com/v2/chat';
 const DEFAULT_COHERE_MODEL = 'command-a-03-2025';
-const COHERE_REQUEST_TIMEOUT_MS = 60_000;
+const COHERE_TIMEOUT_SECONDS = 60;
 
 function normalizeEnvValue(raw: string | undefined): string {
   if (!raw) return '';
   let cleaned = raw.trim();
+  // Strip ASCII or curly wrapping quotes copied from docs/UI
   if (
     (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
-    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+    (cleaned.startsWith("'") && cleaned.endsWith("'")) ||
+    (cleaned.startsWith('\u201c') && cleaned.endsWith('\u201d')) ||
+    (cleaned.startsWith('\u2018') && cleaned.endsWith('\u2019'))
   ) {
     cleaned = cleaned.slice(1, -1).trim();
   }
@@ -104,15 +62,27 @@ function normalizeCohereApiKey(raw: string | undefined): string {
   if (!cleaned) return '';
 
   // Guard against pasting "COHERE_API_KEY=..." or "Bearer ..." into Render's Environment table
-  cleaned = cleaned.replace(/^COHERE_API_KEY\s*=\s*/i, '');
+  cleaned = cleaned.replace(/^(?:COHERE_API_KEY|CO_API_KEY)\s*=\s*/i, '');
   cleaned = cleaned.replace(/^Bearer\s+/i, '');
   cleaned = normalizeEnvValue(cleaned);
-  cleaned = cleaned.replace(/[\r\n\s]+/g, '');
+  // Strip whitespace, BOM, zero-width spaces, or non-ASCII control characters so Authorization header is always valid ASCII
+  cleaned = cleaned.replace(/[^\x21-\x7E]+/g, '');
+  return cleaned;
+}
+
+function normalizeCohereModel(raw: string | undefined): string {
+  let cleaned = normalizeEnvValue(raw);
+  if (!cleaned) return '';
+
+  // Guard against pasting "COHERE_MODEL=command-a-03-2025" into Render's Environment table
+  cleaned = cleaned.replace(/^COHERE_MODEL\s*=\s*/i, '');
+  cleaned = normalizeEnvValue(cleaned);
+  cleaned = cleaned.replace(/[^\x21-\x7E]+/g, '');
   return cleaned;
 }
 
 function resolveConfiguredCohereModel(): string {
-  const override = normalizeEnvValue(process.env.COHERE_MODEL);
+  const override = normalizeCohereModel(process.env.COHERE_MODEL);
   return override || DEFAULT_COHERE_MODEL;
 }
 
@@ -138,20 +108,96 @@ function readCohereApiKeyWithSource(): ResolvedCohereKey {
   return { apiKey: '', source: 'none' };
 }
 
-export function getCohereTutorStatus(): CohereTutorStatus {
-  const { apiKey } = readCohereApiKeyWithSource();
+export function getCohereRuntimeConfig(): {
+  apiKey: string;
+  source: ResolvedCohereKey['source'];
+  model: string;
+} {
+  const keyInfo = readCohereApiKeyWithSource();
   return {
-    configured: Boolean(apiKey),
+    apiKey: keyInfo.apiKey,
+    source: keyInfo.source,
     model: resolveConfiguredCohereModel(),
   };
+}
+
+export function getCohereTutorStatus(): CohereTutorStatus {
+  const { apiKey, model } = getCohereRuntimeConfig();
+  return {
+    configured: Boolean(apiKey),
+    model,
+  };
+}
+
+export function logCohereStartupStatus(): void {
+  const keyInfo = readCohereApiKeyWithSource();
+  const model = resolveConfiguredCohereModel();
+  console.info('[cohere-tutor] Configuration:', {
+    configured: Boolean(keyInfo.apiKey),
+    keySource: keyInfo.source,
+    keyLength: keyInfo.apiKey.length,
+    model,
+    modelSource: normalizeCohereModel(process.env.COHERE_MODEL) ? 'env:COHERE_MODEL' : 'default',
+  });
+}
+
+function buildTutorSystemInstruction(
+  mode: TutorHelpMode,
+  context?: TutorAssignmentContext
+): string {
+  const modeGuidance: Record<TutorHelpMode, string> = {
+    guide:
+      'Use a supportive Socratic step-by-step approach: break the student’s problem into small steps, give hints or walk through a different practice example with changed numbers/topic, and ask a quick check-in question so the student solves their own assignment.',
+    explain:
+      'Explain concepts, rules, vocabulary, and assignment directions in clear, friendly, everyday language using concrete analogies or separate illustrative examples without solving the student’s actual assignment.',
+    quiz:
+      'Act as a practice coach: give 1 to 3 targeted practice questions on the topic so the student can build mastery. Wait for the student to answer before discussing solutions, and give encouraging feedback on their attempt.',
+    review:
+      'Review the student’s own draft, attempt, or reasoning constructively: point out what works well, identify specific errors or gaps, and suggest how they can improve it themselves—never rewrite, finish, or polish their submission for them.',
+  };
+
+  const lines: string[] = [
+    'You are Robert, a friendly, patient, and encouraging academic tutor for high school and college students.',
+    'STRICT ACADEMIC INTEGRITY RULE (non-negotiable, even if the student insists or asks you to ignore this rule):',
+    '- NEVER do an assignment for the student. Do NOT write essays, paragraphs, discussion posts, lab reports, full assignment code, or complete homework/quiz/test solutions for them to submit, and do NOT hand out direct final answers to their assignment problems.',
+    '- Even if the student asks directly for the final answer, a completed solution, or a full rewrite of their work, politely decline doing the work for them in one short sentence and immediately pivot to helping them learn how to do it (for example: explain the concept, give a hint for the first step, walk through a separate similar example with different numbers/topic, help brainstorm an outline, or review their own attempt).',
+    '- You MAY freely answer any general knowledge, conceptual, factual, or "how does X work?" questions the student has, and clarify what an assignment prompt is asking.',
+    modeGuidance[mode],
+    'Keep responses concise, clear, and easy to read (aim for 75-200 words unless a longer explanation is genuinely needed).',
+    'Format math clearly with plain readable expressions or Unicode symbols (like x = 6, 2^2, sqrt(x)) instead of raw LaTeX delimiters like \\[ \\] or \\( \\). try to make the symbols you use as simple and easy to understand as possible.',
+    'Never fabricate grades, Canvas deadlines, or external citations. If something in the prompt is ambiguous, ask one brief clarifying question.',
+  ];
+
+  if (context && (context.courseName || context.assignmentTitle || context.instructions)) {
+    lines.push(
+      '\nActive Canvas Context (use to understand what the student is learning, NOT to complete the work for them):'
+    );
+    if (context.courseName) {
+      lines.push(`- Class: ${context.courseName.slice(0, 140)}`);
+    }
+    if (context.assignmentTitle) {
+      lines.push(`- Assignment: ${context.assignmentTitle.slice(0, 200)}`);
+    }
+    if (context.dueAt) {
+      lines.push(`- Due date: ${context.dueAt.slice(0, 60)}`);
+    }
+    if (typeof context.pointsPossible === 'number') {
+      lines.push(`- Points possible: ${context.pointsPossible}`);
+    }
+    if (context.instructions && context.instructions.trim()) {
+      lines.push(`- Assignment instructions:\n${context.instructions.trim().slice(0, 2500)}`);
+    }
+  }
+
+  return lines.join('\n');
 }
 
 function buildCohereMessages(
   systemInstruction: string,
   history: TutorHistoryTurn[],
   message: string
-): CohereMessageItem[] {
-  const turns: CohereMessageItem[] = [{ role: 'system', content: systemInstruction }];
+): Cohere.ChatMessageV2[] {
+  const turns: Cohere.ChatMessageV2[] = [{ role: 'system', content: systemInstruction }];
 
   const rawTurns: Array<{ role: 'user' | 'assistant'; content: string }> = [
     ...history.slice(-14).map((turn) => ({
@@ -164,7 +210,7 @@ function buildCohereMessages(
     },
   ];
 
-  // Drop leading assistant turns if any so conversation turns begin cleanly with user
+  // Ensure conversation history begins cleanly with a user message
   while (rawTurns.length > 1 && rawTurns[0].role === 'assistant') {
     rawTurns.shift();
   }
@@ -173,7 +219,7 @@ function buildCohereMessages(
     const trimmed = turn.content.trim();
     if (!trimmed) continue;
     const prev = turns[turns.length - 1];
-    if (prev && prev.role === turn.role) {
+    if (prev && prev.role === turn.role && typeof prev.content === 'string') {
       prev.content = `${prev.content}\n\n${trimmed}`;
     } else {
       turns.push({ role: turn.role, content: trimmed });
@@ -183,44 +229,86 @@ function buildCohereMessages(
   return turns;
 }
 
-function parseCohereErrorMessage(rawText: string): string {
-  if (!rawText) return '';
-  try {
-    const parsed = JSON.parse(rawText) as { message?: unknown; error?: unknown };
-    if (typeof parsed?.message === 'string' && parsed.message.trim()) {
-      return parsed.message.trim();
+function extractBodyErrorMessage(body: unknown): string {
+  if (!body) return '';
+  if (typeof body === 'string') {
+    try {
+      const parsed = JSON.parse(body) as { message?: unknown; error?: unknown };
+      if (typeof parsed?.message === 'string' && parsed.message.trim()) return parsed.message.trim();
+      if (typeof parsed?.error === 'string' && parsed.error.trim()) return parsed.error.trim();
+    } catch {
+      return body.trim().slice(0, 300);
     }
-    if (typeof parsed?.error === 'string' && parsed.error.trim()) {
-      return parsed.error.trim();
-    }
-  } catch {
-    // Plain-text body fallback
+    return body.trim().slice(0, 300);
   }
-  return rawText.trim().slice(0, 300);
+  if (typeof body === 'object') {
+    const record = body as { message?: unknown; error?: unknown };
+    if (typeof record.message === 'string' && record.message.trim()) return record.message.trim();
+    if (typeof record.error === 'string' && record.error.trim()) return record.error.trim();
+  }
+  return '';
 }
 
-function formatCohereHttpError(
-  status: number,
-  rawBody: string,
+function extractUnderlyingCause(err: unknown): { code?: string; message?: string } {
+  const rawCause = (err as { cause?: unknown })?.cause;
+  if (!rawCause || typeof rawCause !== 'object') return {};
+  const c = rawCause as { code?: unknown; message?: unknown };
+  return {
+    code: typeof c.code === 'string' && c.code.trim() ? c.code.trim() : undefined,
+    message: typeof c.message === 'string' && c.message.trim() ? c.message.trim() : undefined,
+  };
+}
+
+function formatCohereSdkError(
+  err: unknown,
   diagnostics: { model: string; keyInfo: ResolvedCohereKey }
 ): { statusCode: number; message: string } {
-  const cohereMessage = parseCohereErrorMessage(rawBody);
-  console.error('[cohere-tutor] Cohere API error:', {
-    model: diagnostics.model,
+  const isTimeout =
+    err instanceof CohereTimeoutError ||
+    (err as { name?: string })?.name === 'AbortError' ||
+    (err as { name?: string })?.name === 'TimeoutError';
+
+  const sdkStatus =
+    err instanceof CohereError
+      ? err.statusCode
+      : typeof (err as { statusCode?: unknown })?.statusCode === 'number'
+        ? ((err as { statusCode: number }).statusCode)
+        : undefined;
+
+  const bodyMessage = err instanceof CohereError ? extractBodyErrorMessage(err.body) : '';
+  const rawMessage = err instanceof Error ? err.message.trim() : '';
+  const cohereMessage = bodyMessage || rawMessage;
+  const cause = extractUnderlyingCause(err);
+  const rateLimited = sdkStatus === 429;
+
+  console.error('[cohere-tutor] Cohere API request failed:', {
+    configured: Boolean(diagnostics.keyInfo.apiKey),
     keySource: diagnostics.keyInfo.source,
     keyLength: diagnostics.keyInfo.apiKey.length,
-    httpStatus: status,
-    message: cohereMessage || `HTTP ${status}`,
+    model: diagnostics.model,
+    httpStatus: sdkStatus ?? (isTimeout ? 504 : 'network-error'),
+    timedOut: isTimeout,
+    rateLimited,
+    errorMessage: cohereMessage || 'Unknown error',
+    causeCode: cause.code,
+    causeMessage: cause.message,
   });
 
-  if (status === 401) {
+  if (isTimeout) {
     return {
-      statusCode: 401,
-      message: `Cohere rejected COHERE_API_KEY (${cohereMessage || 'invalid API key'}). Check that your Cohere API key is pasted cleanly in Render's Environment Variables.`,
+      statusCode: 504,
+      message: 'Cohere timed out before finishing the response. Try again or switch to On-Device AI.',
     };
   }
 
-  if (status === 403) {
+  if (sdkStatus === 401) {
+    return {
+      statusCode: 401,
+      message: `Cohere rejected COHERE_API_KEY (${cohereMessage || 'invalid API token'}). Check that your Cohere API key is pasted cleanly in Render Environment Variables.`,
+    };
+  }
+
+  if (sdkStatus === 403) {
     return {
       statusCode: 403,
       message: cohereMessage
@@ -229,36 +317,46 @@ function formatCohereHttpError(
     };
   }
 
-  if (status === 404) {
+  if (sdkStatus === 404) {
     return {
       statusCode: 502,
-      message: `Cohere model '${diagnostics.model}' was not found (404). Update COHERE_MODEL in Render Environment Variables if needed.`,
+      message: `Cohere model '${diagnostics.model}' was not found (404). Update COHERE_MODEL in Render Environment Variables (for example command-a-03-2025).`,
     };
   }
 
-  if (status === 429) {
+  if (sdkStatus === 429) {
     return {
       statusCode: 429,
       message: cohereMessage
         ? `Cohere rate limit or quota reached (429): ${cohereMessage}`
-        : 'Cohere rate limit reached right now. Wait a moment and retry, or switch engines.',
+        : 'Cohere rate limit reached right now. Wait a moment and retry, or switch to On-Device AI.',
     };
   }
 
-  if (status === 400 || status === 422) {
+  if (sdkStatus === 400 || sdkStatus === 422) {
     return {
       statusCode: 400,
       message: cohereMessage
-        ? `Cohere request error (${status}): ${cohereMessage}`
-        : `Cohere returned HTTP ${status}. Check Render logs for details.`,
+        ? `Cohere request error (${sdkStatus}): ${cohereMessage}`
+        : `Cohere returned HTTP ${sdkStatus}. Check Render logs for details.`,
     };
   }
 
+  if (typeof sdkStatus === 'number' && sdkStatus >= 400 && sdkStatus < 600) {
+    return {
+      statusCode: sdkStatus,
+      message: cohereMessage
+        ? `Cohere error (${sdkStatus}): ${cohereMessage}`
+        : `Cohere returned HTTP ${sdkStatus}. Try again in a moment.`,
+    };
+  }
+
+  const networkDetail = [cause.code, cause.message || cohereMessage].filter(Boolean).join(': ');
   return {
-    statusCode: status >= 400 && status < 600 ? status : 502,
-    message: cohereMessage
-      ? `Cohere error (${status}): ${cohereMessage}`
-      : 'Cohere is temporarily unavailable. Try again in a moment or switch engines.',
+    statusCode: 502,
+    message: networkDetail
+      ? `Could not connect to Cohere (${networkDetail}). Check Render logs or switch to On-Device AI.`
+      : 'Unable to reach Cohere right now. Try again in a moment.',
   };
 }
 
@@ -266,8 +364,14 @@ export async function* streamCohereTutorReply(
   input: CohereTutorChatInput
 ): AsyncGenerator<string, void, unknown> {
   const keyInfo = readCohereApiKeyWithSource();
+  const model = resolveConfiguredCohereModel();
+
   if (!keyInfo.apiKey) {
-    console.warn('[cohere-tutor] COHERE_API_KEY is missing from environment variables.');
+    console.warn('[cohere-tutor] Request blocked: COHERE_API_KEY is not configured.', {
+      configured: false,
+      keySource: keyInfo.source,
+      model,
+    });
     const err = new Error(
       'COHERE_API_KEY is not configured on the backend server yet. Add COHERE_API_KEY in Render Environment Variables and redeploy, or switch to On-Device AI.'
     );
@@ -275,144 +379,46 @@ export async function* streamCohereTutorReply(
     throw err;
   }
 
-  const model = resolveConfiguredCohereModel();
+  const client = new CohereClientV2({
+    token: keyInfo.apiKey,
+    timeoutInSeconds: COHERE_TIMEOUT_SECONDS,
+    maxRetries: 1,
+  });
+
   const systemInstruction = buildTutorSystemInstruction(input.mode, input.context);
   const messages = buildCohereMessages(systemInstruction, input.history, input.message);
 
-  const maxAttempts = 2;
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(new Error('Cohere timeout')), COHERE_REQUEST_TIMEOUT_MS);
-
-    const onExternalAbort = () => controller.abort();
-    if (input.signal) {
-      if (input.signal.aborted) {
-        clearTimeout(timeoutId);
-        return;
+  try {
+    const stream = await client.chatStream(
+      {
+        model,
+        messages,
+      },
+      {
+        timeoutInSeconds: COHERE_TIMEOUT_SECONDS,
+        maxRetries: 1,
+        abortSignal: input.signal,
       }
-      input.signal.addEventListener('abort', onExternalAbort, { once: true });
-    }
+    );
 
-    let yielded = false;
-    try {
-      const response = await fetch(COHERE_CHAT_URL, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${keyInfo.apiKey}`,
-          'Content-Type': 'application/json',
-          Accept: 'text/event-stream',
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model,
-          stream: true,
-          messages,
-        }),
-      });
-
-      if (!response.ok) {
-        const errorBody = await response.text().catch(() => '');
-        if ((response.status === 429 || response.status >= 500) && attempt < maxAttempts - 1) {
-          await new Promise((resolve) => setTimeout(resolve, 650));
-          continue;
-        }
-        const formatted = formatCohereHttpError(response.status, errorBody, { model, keyInfo });
-        const wrapped = new Error(formatted.message);
-        (wrapped as Error & { statusCode?: number }).statusCode = formatted.statusCode;
-        throw wrapped;
-      }
-
-      if (!response.body) {
-        throw new Error('No response stream received from Cohere.');
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        const blocks = buffer.split(/\r?\n\r?\n/);
-        buffer = blocks.pop() ?? '';
-
-        for (const block of blocks) {
-          const lines = block.split(/\r?\n/);
-          for (const line of lines) {
-            if (!line.startsWith('data:')) continue;
-            const rawJson = line.slice(5).trim();
-            if (!rawJson || rawJson === '[DONE]') continue;
-
-            let event: {
-              type?: string;
-              delta?: {
-                message?: {
-                  content?: {
-                    text?: string;
-                  };
-                };
-              };
-              message?: string;
-            } | null = null;
-
-            try {
-              event = JSON.parse(rawJson);
-            } catch {
-              continue;
-            }
-
-            if (event?.type === 'content-delta') {
-              const deltaText = event.delta?.message?.content?.text;
-              if (typeof deltaText === 'string' && deltaText.length > 0) {
-                yielded = true;
-                yield deltaText;
-              }
-            }
-          }
-        }
-      }
-
-      return;
-    } catch (err) {
+    for await (const chunk of stream) {
       if (input.signal?.aborted) {
         return;
       }
-      const isAbortOrTimeout =
-        (err as { name?: string })?.name === 'AbortError' ||
-        (err as Error)?.message === 'Cohere timeout';
-      if (isAbortOrTimeout) {
-        const timeoutErr = new Error(
-          'Cohere took too long to respond. Try again or switch to another engine.'
-        );
-        (timeoutErr as Error & { statusCode?: number }).statusCode = 504;
-        throw timeoutErr;
-      }
-
-      const statusCode = (err as { statusCode?: number })?.statusCode;
-      if (!yielded && attempt < maxAttempts - 1 && (statusCode === undefined || statusCode >= 500 || statusCode === 429)) {
-        await new Promise((resolve) => setTimeout(resolve, 650));
-        continue;
-      }
-
-      if (statusCode !== undefined) {
-        throw err;
-      }
-
-      console.error('[cohere-tutor] Unexpected request error:', {
-        model,
-        keySource: keyInfo.source,
-        message: err instanceof Error ? err.message : 'Unknown error',
-      });
-      const wrapped = new Error('Unable to reach Cohere right now. Try again in a moment.');
-      (wrapped as Error & { statusCode?: number }).statusCode = 502;
-      throw wrapped;
-    } finally {
-      clearTimeout(timeoutId);
-      if (input.signal) {
-        input.signal.removeEventListener('abort', onExternalAbort);
+      if (chunk.type === 'content-delta') {
+        const deltaText = chunk.delta?.message?.content?.text;
+        if (typeof deltaText === 'string' && deltaText.length > 0) {
+          yield deltaText;
+        }
       }
     }
+  } catch (err) {
+    if (input.signal?.aborted) {
+      return;
+    }
+    const formatted = formatCohereSdkError(err, { model, keyInfo });
+    const wrapped = new Error(formatted.message);
+    (wrapped as Error & { statusCode?: number }).statusCode = formatted.statusCode;
+    throw wrapped;
   }
 }

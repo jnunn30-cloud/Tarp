@@ -371,7 +371,9 @@ export function CourseGridView({
                 <div className="text-xs text-[var(--tarp-text-muted)] tabular-nums truncate">
                   {gradeInfo.percent !== null
                     ? `Grade: ${gradeInfo.percent}%${gradeInfo.letter ? ` (${gradeInfo.letter})` : ''}`
-                    : `${courseItems.length} open`}
+                    : gradeInfo.letter
+                      ? `Grade: ${gradeInfo.letter}`
+                      : `${courseItems.length} open`}
                 </div>
 
                 <div className="flex items-center gap-3 shrink-0">

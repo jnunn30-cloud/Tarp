@@ -40,6 +40,7 @@ export interface CanvasAssignment {
   kind: AssignmentKind;
   isLate: boolean;
   isMissing: boolean;
+  isIncomplete?: boolean;
   isExcused: boolean;
   submittedAt: string | null;
   gradedAt?: string | null;
@@ -47,6 +48,8 @@ export interface CanvasAssignment {
   allowedExtensions?: string[];
   lockedForUser?: boolean;
   lockExplanation?: string;
+  assignmentGroupId?: string;
+  omitFromFinalGrade?: boolean;
   htmlUrl: string | null;
   descriptionText: string;
   links: SafeLink[];
@@ -103,6 +106,28 @@ export interface CblDiscoveredLink {
   source: 'module' | 'tab';
 }
 
+export interface GradingSchemeEntry {
+  name: string;
+  minPercent: number;
+}
+
+export interface CanvasAssignmentGroup {
+  id: string;
+  name: string;
+  weight: number;
+  dropLowest?: number;
+  dropHighest?: number;
+  neverDropIds?: string[];
+}
+
+export type CblGradeSource =
+  | 'canvas_override'
+  | 'current_grading_period'
+  | 'canvas_gradebook'
+  | 'unposted_gradebook'
+  | 'assignment_calc'
+  | 'cbl_outcomes';
+
 export interface CourseCblSheet {
   courseId: string;
   courseName: string;
@@ -111,6 +136,15 @@ export interface CourseCblSheet {
   teacherName?: string;
   currentScore: number | null;
   currentGrade: string | null;
+  overrideScore?: number | null;
+  overrideGrade?: string | null;
+  finalScore?: number | null;
+  finalGrade?: string | null;
+  gradeSource?: CblGradeSource | null;
+  applyAssignmentGroupWeights?: boolean;
+  assignmentGroups?: CanvasAssignmentGroup[];
+  gradingScheme?: GradingSchemeEntry[];
+  gradingSchemeTitle?: string | null;
   gradesUrl: string | null;
   outcomes: CblOutcomeRow[];
   discoveredLinks: CblDiscoveredLink[];
@@ -155,3 +189,85 @@ export interface GraderEvaluationReport {
   strengths: string[];
   priorityFixes: string[];
 }
+
+export interface ManualTodoTask {
+  id: string;
+  title: string;
+  estimatedMinutes: number;
+  courseId?: string | null;
+  courseName?: string;
+  courseColor?: string;
+  dueDate?: string | null;
+  notes?: string;
+  completed: boolean;
+  completedAt?: string | null;
+  createdAt: string;
+}
+
+export type TodoPriority = 'high' | 'medium' | 'low';
+
+export interface DailyTodoPlanItem {
+  id: string;
+  source: 'canvas' | 'manual';
+  assignmentId?: string;
+  manualTaskId?: string;
+  title: string;
+  assignmentTitle?: string;
+  courseName?: string;
+  courseColor?: string;
+  dueLabel?: string;
+  plannedMinutesToday: number;
+  totalEstimatedMinutes: number;
+  portionLabel: string;
+  reason: string;
+  priority: TodoPriority;
+  completedToday: boolean;
+}
+
+export interface DailyTodoPlan {
+  dateKey: string;
+  targetMinutes: number;
+  generatedBy: 'on-device' | 'smart-fallback';
+  summary: string;
+  generatedAt: string;
+  items: DailyTodoPlanItem[];
+}
+
+export interface TodoPlannerAssignmentInput {
+  id: string;
+  title: string;
+  courseName: string;
+  courseColor: string;
+  status: AssignmentStatus;
+  isIncomplete?: boolean;
+  dueAt: string | null;
+  countdownText: string;
+  estimatedMinutes: number;
+  pointsPossible: number | null;
+  kind: AssignmentKind;
+  instructionsSnippet?: string;
+}
+
+export interface TodoPlannerManualInput {
+  id: string;
+  title: string;
+  estimatedMinutes: number;
+  courseName?: string;
+  dueDate?: string | null;
+  notes?: string;
+}
+
+export interface TodoPlanApiRequest {
+  dateKey: string;
+  nowIso: string;
+  targetMinutes: number;
+  focusNote?: string;
+  assignments: TodoPlannerAssignmentInput[];
+  manualTasks: TodoPlannerManualInput[];
+}
+
+export interface TodoPlanApiResponse {
+  plan: DailyTodoPlan;
+  warning?: string;
+}
+

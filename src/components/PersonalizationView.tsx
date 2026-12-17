@@ -853,6 +853,7 @@ export function PersonalizationView({
               className="px-3 py-1.5 rounded-lg text-sm bg-[var(--tarp-surface-muted)] border border-[var(--tarp-border)] text-[var(--tarp-text)] focus:outline-none focus:ring-2 focus:ring-[var(--tarp-accent)] shrink-0"
             >
               <option value="command">Command Center</option>
+              <option value="todo">Daily To-Do List</option>
               <option value="upcoming">Upcoming</option>
               <option value="classes">Classes</option>
               <option value="calendar">Calendar</option>

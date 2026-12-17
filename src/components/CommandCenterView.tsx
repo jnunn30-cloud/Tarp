@@ -236,6 +236,14 @@ export function CommandCenterView({
           )}
           <button
             type="button"
+            onClick={() => onNavigate('todo')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-[var(--tarp-accent-text)] bg-[var(--tarp-accent-soft)] hover:opacity-90 transition-colors whitespace-nowrap"
+          >
+            <span>Today&apos;s To-Do</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('upcoming', { statusTab: 'assigned' })}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-[var(--tarp-text-secondary)] bg-[var(--tarp-surface)] border border-[var(--tarp-border)] hover:bg-[var(--tarp-surface-muted)] transition-colors whitespace-nowrap"
           >
@@ -501,6 +509,14 @@ export function CommandCenterView({
                             {item.title}
                           </p>
                           <p className="text-xs text-[var(--tarp-text-muted)] truncate mt-0.5">
+                            {item.status === 'missing' && (
+                              <>
+                                <span className="text-red-700 dark:text-red-400 font-medium">
+                                  {item.isIncomplete ? 'Missing / Incomplete' : 'Missing'}
+                                </span>
+                                <span aria-hidden="true"> · </span>
+                              </>
+                            )}
                             <span>{item.courseName}</span>
                             <span aria-hidden="true"> · </span>
                             <span
@@ -521,7 +537,7 @@ export function CommandCenterView({
                           onClick={() => onOpenTurnIn(item)}
                           className="px-2.5 py-1 rounded-md text-xs font-semibold bg-[var(--tarp-accent)] text-[var(--tarp-accent-fg)] hover:bg-[var(--tarp-accent-hover)] transition-colors whitespace-nowrap shrink-0"
                         >
-                          Turn in
+                          {item.isIncomplete ? 'Resubmit' : 'Turn in'}
                         </button>
                       )}
                     </li>
@@ -588,7 +604,7 @@ export function CommandCenterView({
                         </div>
 
                         <div className="text-right shrink-0">
-                          {gradeInfo.percent !== null ? (
+                          {gradeInfo.percent !== null || gradeInfo.letter !== null ? (
                             <span
                               className={`text-sm font-mono font-semibold tabular-nums ${
                                 lowGrade
@@ -596,8 +612,9 @@ export function CommandCenterView({
                                   : 'text-[var(--tarp-text)]'
                               }`}
                             >
-                              {gradeInfo.percent}%
-                              {gradeInfo.letter ? ` (${gradeInfo.letter})` : ''}
+                              {gradeInfo.percent !== null
+                                ? `${gradeInfo.percent}%${gradeInfo.letter ? ` (${gradeInfo.letter})` : ''}`
+                                : gradeInfo.letter}
                             </span>
                           ) : (
                             <span className="text-xs text-[var(--tarp-text-muted)]">—</span>

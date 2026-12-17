@@ -18,6 +18,7 @@ import { WeekCalendarView } from './components/WeekCalendarView.tsx';
 import { CblSheetsView } from './components/CblSheetsView.tsx';
 import { ClassSummaryView } from './components/ClassSummaryView.tsx';
 import { CommandCenterView } from './components/CommandCenterView.tsx';
+import { TodoPlannerView } from './components/TodoPlannerView.tsx';
 import { PersonalizationView } from './components/PersonalizationView.tsx';
 import { AiTutorView } from './components/AiTutorView.tsx';
 import { WorkGraderView } from './components/WorkGraderView.tsx';
@@ -601,6 +602,7 @@ export default function App() {
                 submittedAt: result.submittedAt,
                 isLate: result.isLate,
                 isMissing: false,
+                isIncomplete: false,
               }
             : item
         ),
@@ -614,6 +616,7 @@ export default function App() {
             submittedAt: result.submittedAt,
             isLate: result.isLate,
             isMissing: false,
+            isIncomplete: false,
           }
         : prev
     );
@@ -774,6 +777,7 @@ export default function App() {
           } else {
             if (
               activeView === 'personalize' ||
+              activeView === 'todo' ||
               activeView === 'tutor' ||
               activeView === 'grader' ||
               activeView === 'settings'
@@ -825,6 +829,18 @@ export default function App() {
               onClearBackgroundImage={handleClearBackgroundImage}
             />
           </main>
+        ) : activeView === 'todo' ? (
+          <main className="relative z-10 flex-1 min-w-0">
+            <TodoPlannerView
+              connected={false}
+              courses={[]}
+              assignments={[]}
+              localDoneIds={localDoneIds}
+              onToggleLocalDone={handleToggleLocalDone}
+              onOpenAssignment={() => {}}
+              onAskTutor={() => setActiveView('tutor')}
+            />
+          </main>
         ) : activeView === 'tutor' ? (
           <main className="relative z-10 flex-1 min-w-0">
             <AiTutorView
@@ -845,7 +861,6 @@ export default function App() {
               selectedAssignmentId={null}
               onSelectAssignmentId={() => {}}
               connected={false}
-              defaultModelSize={personalization.tutorModelSize}
               onAskTutor={() => setActiveView('tutor')}
             />
           </main>
@@ -992,6 +1007,24 @@ export default function App() {
                 onSwitchAccount={() => {
                   setConnectError(null);
                   setShowSwitchModal(true);
+                }}
+              />
+            )}
+
+            {activeView === 'todo' && (
+              <TodoPlannerView
+                connected
+                courses={workspace.courses}
+                assignments={workspace.assignments}
+                localDoneIds={localDoneIds}
+                onToggleLocalDone={handleToggleLocalDone}
+                onOpenAssignment={(item) => {
+                  setFocusSubmitSection(false);
+                  setSelectedAssignment(item);
+                }}
+                onAskTutor={(item) => {
+                  setTutorAssignmentId(item.id);
+                  setActiveView('tutor');
                 }}
               />
             )}
@@ -1237,7 +1270,6 @@ export default function App() {
                 selectedAssignmentId={graderAssignmentId}
                 onSelectAssignmentId={setGraderAssignmentId}
                 connected
-                defaultModelSize={personalization.tutorModelSize}
                 onAskTutor={(assignmentId) => {
                   setTutorAssignmentId(assignmentId);
                   setActiveView('tutor');
@@ -1337,6 +1369,16 @@ export default function App() {
         teacherContact={
           selectedAssignment ? teacherContacts[selectedAssignment.courseId] : undefined
         }
+        courseTeacherName={
+          selectedAssignment
+            ? workspace?.courses.find((c) => c.id === selectedAssignment.courseId)?.teacherName
+            : undefined
+        }
+        onSaveTeacherContact={handleSaveTeacherContact}
+        gmailAuth={gmailAuth}
+        isSigningInGmail={isSigningInGmail}
+        gmailAuthError={gmailAuthError}
+        onSignInGmail={handleSignInGmail}
         onRequestExtension={(item) => {
           setSelectedAssignment(null);
           setFocusSubmitSection(false);

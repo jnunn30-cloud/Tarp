@@ -239,11 +239,18 @@ export function groupMissingWork(
   const thisWeek: CanvasAssignment[] = [];
   const lastWeek: CanvasAssignment[] = [];
   const earlier: CanvasAssignment[] = [];
+  const noDueDate: CanvasAssignment[] = [];
 
   for (const item of assignments) {
-    if (!item.dueAt) continue;
+    if (!item.dueAt) {
+      noDueDate.push(item);
+      continue;
+    }
     const dueMs = Date.parse(item.dueAt);
-    if (Number.isNaN(dueMs)) continue;
+    if (Number.isNaN(dueMs)) {
+      noDueDate.push(item);
+      continue;
+    }
 
     if (dueMs >= thisWeekStart.getTime()) {
       thisWeek.push(item);
@@ -261,10 +268,12 @@ export function groupMissingWork(
   thisWeek.sort(desc);
   lastWeek.sort(desc);
   earlier.sort(desc);
+  noDueDate.sort((a, b) => a.title.localeCompare(b.title));
 
   return [
     { id: 'missing-this-week', label: 'This week', items: thisWeek, defaultOpen: true },
     { id: 'missing-last-week', label: 'Last week', items: lastWeek, defaultOpen: true },
     { id: 'missing-earlier', label: 'Earlier', items: earlier, defaultOpen: earlier.length <= 10 },
+    { id: 'missing-no-due', label: 'No due date', items: noDueDate, defaultOpen: true },
   ];
 }

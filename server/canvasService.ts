@@ -2,13 +2,16 @@ import type {
   AssignmentKind,
   AssignmentStatus,
   CanvasAssignment,
+  CanvasAssignmentGroup,
   CanvasCourse,
   CanvasWorkspaceData,
   CblDiscoveredLink,
+  CblGradeSource,
   CblOutcomeRow,
   CblOutcomeStatus,
   CblSheetsResponse,
   CourseCblSheet,
+  GradingSchemeEntry,
   SafeLink,
   SubmitAssignmentResult,
 } from '../src/shared/types.ts';
@@ -145,24 +148,43 @@ interface RawCanvasUser {
   avatar_url?: string;
 }
 
+interface RawEnrollmentGrades {
+  current_score?: number | null;
+  current_grade?: string | null;
+  final_score?: number | null;
+  final_grade?: string | null;
+  unposted_current_score?: number | null;
+  unposted_current_grade?: string | null;
+  override_score?: number | null;
+  override_grade?: string | null;
+}
+
+interface RawCourseEnrollment {
+  type?: string;
+  computed_current_score?: number | null;
+  computed_current_grade?: string | null;
+  computed_final_score?: number | null;
+  computed_final_grade?: string | null;
+  current_period_computed_current_score?: number | null;
+  current_period_computed_current_grade?: string | null;
+  current_period_computed_final_score?: number | null;
+  current_period_computed_final_grade?: string | null;
+  has_grading_periods?: boolean;
+  grading_period_id?: number | string | null;
+  grades?: RawEnrollmentGrades;
+}
+
 interface RawCanvasCourse {
   id: number | string;
   name?: string;
   course_code?: string;
   workflow_state?: string;
   access_restricted_by_date?: boolean;
+  apply_assignment_group_weights?: boolean;
+  grading_standard_id?: number | null;
   term?: { name?: string };
   teachers?: Array<{ display_name?: string }>;
-  enrollments?: Array<{
-    type?: string;
-    computed_current_score?: number | null;
-    computed_current_grade?: string | null;
-    grades?: {
-      current_score?: number | null;
-      current_grade?: string | null;
-      final_score?: number | null;
-    };
-  }>;
+  enrollments?: RawCourseEnrollment[];
 }
 
 interface RawUserEnrollment {
@@ -170,11 +192,13 @@ interface RawUserEnrollment {
   type?: string;
   computed_current_score?: number | null;
   computed_current_grade?: string | null;
-  grades?: {
-    current_score?: number | null;
-    current_grade?: string | null;
-    final_score?: number | null;
-  };
+  computed_final_score?: number | null;
+  computed_final_grade?: string | null;
+  current_period_computed_current_score?: number | null;
+  current_period_computed_current_grade?: string | null;
+  current_period_computed_final_score?: number | null;
+  current_period_computed_final_grade?: string | null;
+  grades?: RawEnrollmentGrades;
 }
 
 interface RawCanvasSubmission {
@@ -186,6 +210,12 @@ interface RawCanvasSubmission {
   late?: boolean;
   missing?: boolean;
   excused?: boolean;
+  attachments?: Array<{ id?: number | string }>;
+  body?: string | null;
+  url?: string | null;
+  submission_type?: string | null;
+  attempt?: number | null;
+  media_comment?: unknown;
 }
 
 interface RawCanvasAssignment {
@@ -198,6 +228,8 @@ interface RawCanvasAssignment {
   allowed_extensions?: string[];
   locked_for_user?: boolean;
   lock_explanation?: string;
+  assignment_group_id?: number | string;
+  omit_from_final_grade?: boolean;
   html_url?: string;
   description?: string | null;
   published?: boolean;
@@ -206,10 +238,162 @@ interface RawCanvasAssignment {
   submission?: RawCanvasSubmission;
 }
 
+function cleanGradeText(val: unknown): string | null {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function cleanScoreNumber(val: unknown): number | null {
+  return typeof val === 'number' && !Number.isNaN(val) ? val : null;
+}
+
+function resolveEnrollmentGrades(
+  course: RawCanvasCourse,
+  detailedEnrollment?: RawUserEnrollment
+): {
+  currentScore: number | null;
+  currentGrade: string | null;
+  overrideScore: number | null;
+  overrideGrade: string | null;
+  finalScore: number | null;
+  finalGrade: string | null;
+  gradeSource: CblGradeSource | null;
+} {
+  const studentEnrollment =
+    course.enrollments?.find((e) => (e.type ?? '').toLowerCase().includes('student')) ??
+    course.enrollments?.[0];
+
+  const overrideGrade =
+    cleanGradeText(detailedEnrollment?.grades?.override_grade) ??
+    cleanGradeText(studentEnrollment?.grades?.override_grade);
+  const overrideScore =
+    cleanScoreNumber(detailedEnrollment?.grades?.override_score) ??
+    cleanScoreNumber(studentEnrollment?.grades?.override_score);
+
+  const periodGrade =
+    cleanGradeText(studentEnrollment?.current_period_computed_current_grade) ??
+    cleanGradeText(detailedEnrollment?.current_period_computed_current_grade);
+  const periodScore =
+    cleanScoreNumber(studentEnrollment?.current_period_computed_current_score) ??
+    cleanScoreNumber(detailedEnrollment?.current_period_computed_current_score);
+
+  const postedGrade =
+    cleanGradeText(studentEnrollment?.computed_current_grade) ??
+    cleanGradeText(studentEnrollment?.grades?.current_grade) ??
+    cleanGradeText(detailedEnrollment?.grades?.current_grade) ??
+    cleanGradeText(detailedEnrollment?.computed_current_grade);
+  const postedScore =
+    cleanScoreNumber(studentEnrollment?.computed_current_score) ??
+    cleanScoreNumber(studentEnrollment?.grades?.current_score) ??
+    cleanScoreNumber(detailedEnrollment?.grades?.current_score) ??
+    cleanScoreNumber(detailedEnrollment?.computed_current_score);
+
+  const unpostedGrade =
+    cleanGradeText(detailedEnrollment?.grades?.unposted_current_grade) ??
+    cleanGradeText(studentEnrollment?.grades?.unposted_current_grade);
+  const unpostedScore =
+    cleanScoreNumber(detailedEnrollment?.grades?.unposted_current_score) ??
+    cleanScoreNumber(studentEnrollment?.grades?.unposted_current_score);
+
+  const finalGrade =
+    cleanGradeText(detailedEnrollment?.grades?.final_grade) ??
+    cleanGradeText(studentEnrollment?.grades?.final_grade) ??
+    cleanGradeText(studentEnrollment?.current_period_computed_final_grade) ??
+    cleanGradeText(studentEnrollment?.computed_final_grade) ??
+    cleanGradeText(detailedEnrollment?.computed_final_grade);
+  const finalScore =
+    cleanScoreNumber(detailedEnrollment?.grades?.final_score) ??
+    cleanScoreNumber(studentEnrollment?.grades?.final_score) ??
+    cleanScoreNumber(studentEnrollment?.current_period_computed_final_score) ??
+    cleanScoreNumber(studentEnrollment?.computed_final_score) ??
+    cleanScoreNumber(detailedEnrollment?.computed_final_score);
+
+  const currentScore =
+    overrideScore ?? periodScore ?? postedScore ?? unpostedScore ?? finalScore ?? null;
+  const currentGrade =
+    overrideGrade ?? periodGrade ?? postedGrade ?? unpostedGrade ?? finalGrade ?? null;
+
+  let gradeSource: CblGradeSource | null = null;
+  if (overrideGrade !== null || overrideScore !== null) {
+    gradeSource = 'canvas_override';
+  } else if (periodGrade !== null || periodScore !== null) {
+    gradeSource = 'current_grading_period';
+  } else if (postedGrade !== null || postedScore !== null) {
+    gradeSource = 'canvas_gradebook';
+  } else if (unpostedGrade !== null || unpostedScore !== null) {
+    gradeSource = 'unposted_gradebook';
+  }
+
+  return {
+    currentScore,
+    currentGrade,
+    overrideScore,
+    overrideGrade,
+    finalScore,
+    finalGrade,
+    gradeSource,
+  };
+}
+
 function inferKind(raw: RawCanvasAssignment): AssignmentKind {
   if (raw.quiz_id || raw.submission_types?.includes('online_quiz')) return 'quiz';
   if (raw.discussion_topic || raw.submission_types?.includes('discussion_topic')) return 'discussion';
   return 'assignment';
+}
+
+function hasAttachedSubmission(sub?: RawCanvasSubmission): boolean {
+  if (!sub) return false;
+  if (Array.isArray(sub.attachments) && sub.attachments.length > 0) return true;
+  if (typeof sub.submitted_at === 'string' && sub.submitted_at.trim().length > 0) return true;
+  if (typeof sub.body === 'string' && sub.body.trim().length > 0) return true;
+  if (typeof sub.url === 'string' && sub.url.trim().length > 0) return true;
+  if (Boolean(sub.media_comment)) return true;
+  if (
+    typeof sub.attempt === 'number' &&
+    sub.attempt > 0 &&
+    sub.submission_type !== 'none' &&
+    sub.submission_type !== 'not_graded' &&
+    sub.submission_type !== 'on_paper'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isLowGradedScore(raw: RawCanvasAssignment, sub?: RawCanvasSubmission): boolean {
+  if (!sub || sub.excused) return false;
+  const workflow = sub.workflow_state ?? 'unsubmitted';
+  const hasScore = typeof sub.score === 'number' && !Number.isNaN(sub.score);
+  if (workflow !== 'graded' && !hasScore) return false;
+
+  if (
+    hasScore &&
+    typeof raw.points_possible === 'number' &&
+    !Number.isNaN(raw.points_possible) &&
+    raw.points_possible > 0
+  ) {
+    return ((sub.score as number) / raw.points_possible) * 100 <= 25;
+  }
+
+  if (typeof sub.grade === 'string') {
+    const trimmed = sub.grade.trim();
+    const pctMatch = /^(-?\d+(?:\.\d+)?)\s*%$/.exec(trimmed);
+    if (pctMatch) {
+      const pct = Number.parseFloat(pctMatch[1]);
+      if (!Number.isNaN(pct)) return pct <= 25;
+    }
+    const ratioMatch = /^(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(trimmed);
+    if (ratioMatch) {
+      const num = Number.parseFloat(ratioMatch[1]);
+      const den = Number.parseFloat(ratioMatch[2]);
+      if (!Number.isNaN(num) && !Number.isNaN(den) && den > 0) {
+        return (num / den) * 100 <= 25;
+      }
+    }
+  }
+
+  return false;
 }
 
 function computeStatus(
@@ -220,14 +404,32 @@ function computeStatus(
   const workflow = sub?.workflow_state ?? 'unsubmitted';
 
   if (sub?.excused) return 'graded';
-  if (workflow === 'graded' || (typeof sub?.score === 'number' && !Number.isNaN(sub.score))) {
-    return 'graded';
-  }
-  if (workflow === 'submitted' || workflow === 'pending_review' || Boolean(sub?.submitted_at)) {
+
+  const submittedMs = sub?.submitted_at ? Date.parse(sub.submitted_at) : Number.NaN;
+  const gradedMs = sub?.graded_at ? Date.parse(sub.graded_at) : Number.NaN;
+  const hasNewerPendingAttempt =
+    (workflow === 'submitted' || workflow === 'pending_review') &&
+    !sub?.missing &&
+    (Number.isNaN(gradedMs) || (!Number.isNaN(submittedMs) && submittedMs > gradedMs));
+
+  if (hasNewerPendingAttempt) {
     return 'submitted';
   }
+
+  const hasNumericScore = typeof sub?.score === 'number' && !Number.isNaN(sub.score);
+  if (workflow === 'graded' || hasNumericScore) {
+    if (isLowGradedScore(raw, sub)) {
+      return 'missing';
+    }
+    return 'graded';
+  }
+
   if (sub?.missing === true || missingIdSet.has(String(raw.id))) {
     return 'missing';
+  }
+
+  if (workflow === 'submitted' || workflow === 'pending_review' || Boolean(sub?.submitted_at)) {
+    return 'submitted';
   }
 
   if (raw.due_at) {
@@ -248,7 +450,7 @@ export async function fetchCanvasTokenData(
   const [userRaw, coursesRaw, missingRaw, enrollmentsRaw] = await Promise.all([
     fetchJsonWithTimeout<RawCanvasUser>(`${baseUrl}/api/v1/users/self`, accessToken),
     fetchJsonWithTimeout<RawCanvasCourse[]>(
-      `${baseUrl}/api/v1/courses?enrollment_state=active&include[]=term&include[]=teachers&include[]=total_scores&per_page=50`,
+      `${baseUrl}/api/v1/courses?enrollment_state=active&include[]=term&include[]=teachers&include[]=total_scores&include[]=current_grading_period_scores&per_page=50`,
       accessToken
     ),
     fetchJsonWithTimeout<Array<{ id?: number | string }>>(
@@ -256,7 +458,7 @@ export async function fetchCanvasTokenData(
       accessToken
     ).catch(() => []),
     fetchJsonWithTimeout<RawUserEnrollment[]>(
-      `${baseUrl}/api/v1/users/self/enrollments?state[]=active&per_page=50`,
+      `${baseUrl}/api/v1/users/self/enrollments?state[]=active&include[]=current_points&per_page=50`,
       accessToken
     ).catch(() => []),
   ]);
@@ -265,7 +467,7 @@ export async function fetchCanvasTokenData(
   for (const enr of Array.isArray(enrollmentsRaw) ? enrollmentsRaw : []) {
     if (enr?.course_id !== undefined) {
       const cid = String(enr.course_id);
-      if (!enrollmentByCourse.has(cid) || enr.type === 'StudentEnrollment') {
+      if (!enrollmentByCourse.has(cid) || (enr.type ?? '').toLowerCase().includes('student')) {
         enrollmentByCourse.set(cid, enr);
       }
     }
@@ -284,22 +486,8 @@ export async function fetchCanvasTokenData(
   const courses: CanvasCourse[] = activeCourses.slice(0, 20).map((c) => {
     const id = String(c.id);
     const { color, patternIndex } = pickCourseColor(`${id}:${c.name ?? ''}`);
-    const studentEnrollment = c.enrollments?.find((e) => e.type === 'student') ?? c.enrollments?.[0];
     const detailedEnrollment = enrollmentByCourse.get(id);
-
-    const currentScore =
-      studentEnrollment?.computed_current_score ??
-      studentEnrollment?.grades?.current_score ??
-      detailedEnrollment?.grades?.current_score ??
-      detailedEnrollment?.computed_current_score ??
-      null;
-
-    const currentGrade =
-      studentEnrollment?.computed_current_grade ??
-      studentEnrollment?.grades?.current_grade ??
-      detailedEnrollment?.grades?.current_grade ??
-      detailedEnrollment?.computed_current_grade ??
-      null;
+    const resolved = resolveEnrollmentGrades(c, detailedEnrollment);
 
     return {
       id,
@@ -310,8 +498,8 @@ export async function fetchCanvasTokenData(
       color,
       bannerPatternIndex: patternIndex,
       htmlUrl: sanitizeExternalUrl(`${baseUrl}/courses/${id}`) ?? undefined,
-      currentScore,
-      currentGrade,
+      currentScore: resolved.currentScore,
+      currentGrade: resolved.currentGrade,
     };
   });
 
@@ -364,6 +552,7 @@ export async function fetchCanvasTokenData(
         kind: inferKind(raw),
         isLate: Boolean(sub?.late),
         isMissing: status === 'missing',
+        isIncomplete: status === 'missing' && hasAttachedSubmission(sub),
         isExcused: Boolean(sub?.excused),
         submittedAt: sub?.submitted_at ?? null,
         gradedAt: sub?.graded_at ?? null,
@@ -374,6 +563,9 @@ export async function fetchCanvasTokenData(
           typeof raw.lock_explanation === 'string' && raw.lock_explanation.trim()
             ? extractSafeTextAndLinks(raw.lock_explanation, baseUrl).text
             : undefined,
+        assignmentGroupId:
+          raw.assignment_group_id !== undefined ? String(raw.assignment_group_id) : undefined,
+        omitFromFinalGrade: Boolean(raw.omit_from_final_grade),
         htmlUrl: sanitizeExternalUrl(raw.html_url, baseUrl),
         descriptionText: text,
         links,
@@ -974,17 +1166,109 @@ function isCblRelatedLink(title: string, url: string): boolean {
   );
 }
 
+interface RawCanvasGradingStandard {
+  id?: number | string;
+  title?: string;
+  points_based?: boolean;
+  scaling_factor?: number;
+  grading_scheme?: Array<{
+    name?: string;
+    value?: number;
+    calculated_value?: number;
+  }>;
+}
+
+interface RawCanvasAssignmentGroup {
+  id?: number | string;
+  name?: string;
+  group_weight?: number;
+  rules?: {
+    drop_lowest?: number;
+    drop_highest?: number;
+    never_drop?: Array<number | string>;
+  };
+}
+
+function parseCanvasGradingStandard(
+  standards: RawCanvasGradingStandard[],
+  preferredId?: number | null
+): { scheme: GradingSchemeEntry[]; title: string | null } {
+  if (!Array.isArray(standards) || standards.length === 0) {
+    return { scheme: [], title: null };
+  }
+  const selected =
+    (preferredId !== undefined && preferredId !== null
+      ? standards.find((s) => String(s.id) === String(preferredId))
+      : undefined) ?? standards.find((s) => Array.isArray(s.grading_scheme) && s.grading_scheme.length > 0);
+
+  if (!selected || !Array.isArray(selected.grading_scheme)) {
+    return { scheme: [], title: null };
+  }
+
+  const scalingFactor =
+    typeof selected.scaling_factor === 'number' && selected.scaling_factor > 0
+      ? selected.scaling_factor
+      : 1;
+  const isPointsBased = Boolean(selected.points_based);
+
+  const parsed: GradingSchemeEntry[] = [];
+  for (const entry of selected.grading_scheme) {
+    const name = cleanGradeText(entry?.name);
+    const rawVal =
+      typeof entry?.value === 'number' && !Number.isNaN(entry.value) ? entry.value : null;
+    const calcVal =
+      typeof entry?.calculated_value === 'number' && !Number.isNaN(entry.calculated_value)
+        ? entry.calculated_value
+        : null;
+    if (!name || (rawVal === null && calcVal === null)) continue;
+
+    let minPercent: number;
+    if (isPointsBased && scalingFactor > 0 && calcVal !== null) {
+      minPercent = Number(((calcVal / scalingFactor) * 100).toFixed(2));
+    } else if (calcVal !== null && !isPointsBased) {
+      minPercent = Number(calcVal.toFixed(2));
+    } else {
+      const v = rawVal ?? 0;
+      minPercent = v <= 1.5 ? Number((v * 100).toFixed(2)) : Number(v.toFixed(2));
+    }
+    parsed.push({ name, minPercent });
+  }
+
+  parsed.sort((a, b) => b.minPercent - a.minPercent);
+  return {
+    scheme: parsed,
+    title: cleanGradeText(selected.title),
+  };
+}
+
 export async function fetchCanvasCblSheets(
   baseUrl: string,
   accessToken: string
 ): Promise<CblSheetsResponse> {
-  const [userRaw, coursesRaw] = await Promise.all([
+  const [userRaw, coursesRaw, enrollmentsRaw] = await Promise.all([
     fetchJsonWithTimeout<RawCanvasUserWithId>(`${baseUrl}/api/v1/users/self`, accessToken),
     fetchJsonWithTimeout<RawCanvasCourse[]>(
-      `${baseUrl}/api/v1/courses?enrollment_state=active&include[]=teachers&include[]=total_scores&per_page=50`,
+      `${baseUrl}/api/v1/courses?enrollment_state=active&include[]=teachers&include[]=total_scores&include[]=current_grading_period_scores&per_page=50`,
       accessToken
     ),
+    fetchJsonWithTimeout<RawUserEnrollment[]>(
+      `${baseUrl}/api/v1/users/self/enrollments?state[]=active&include[]=current_points&per_page=50`,
+      accessToken
+    ).catch(() => []),
   ]);
+
+  const enrollmentByCourse = new Map<string, RawUserEnrollment>();
+  for (const enr of Array.isArray(enrollmentsRaw) ? enrollmentsRaw : []) {
+    if (enr?.course_id !== undefined) {
+      const cid = String(enr.course_id);
+      if (
+        !enrollmentByCourse.has(cid) ||
+        (enr.type ?? '').toLowerCase().includes('student')
+      ) {
+        enrollmentByCourse.set(cid, enr);
+      }
+    }
+  }
 
   const userId = userRaw?.id ? String(userRaw.id) : 'self';
   const activeCourses = (Array.isArray(coursesRaw) ? coursesRaw : []).filter(
@@ -995,10 +1279,25 @@ export async function fetchCanvasCblSheets(
     activeCourses.slice(0, 20).map(async (c) => {
       const courseId = String(c.id);
       const { color } = pickCourseColor(`${courseId}:${c.name ?? ''}`);
-      const studentEnrollment =
-        c.enrollments?.find((e) => e.type === 'student') ?? c.enrollments?.[0];
+      let detailedEnrollment = enrollmentByCourse.get(courseId);
+      let resolvedGrades = resolveEnrollmentGrades(c, detailedEnrollment);
 
-      const [rollupData, modulesData] = await Promise.all([
+      // If summary endpoints lacked a direct letter grade, also probe the course enrollments endpoint directly
+      const courseEnrollmentFallbackPromise =
+        resolvedGrades.currentGrade === null
+          ? fetchJsonWithTimeout<RawUserEnrollment[]>(
+              `${baseUrl}/api/v1/courses/${encodeURIComponent(courseId)}/enrollments?user_id=self&state[]=active&include[]=current_points`,
+              accessToken
+            ).catch(() => [])
+          : Promise.resolve<RawUserEnrollment[]>([]);
+
+      const [
+        rollupData,
+        modulesData,
+        gradingStandardsRaw,
+        assignmentGroupsRaw,
+        courseEnrollmentsFallback,
+      ] = await Promise.all([
         fetchJsonWithTimeout<RawOutcomeRollupResponse>(
           `${baseUrl}/api/v1/courses/${encodeURIComponent(courseId)}/outcome_rollups?user_ids[]=${encodeURIComponent(userId)}&include[]=outcomes`,
           accessToken
@@ -1007,7 +1306,60 @@ export async function fetchCanvasCblSheets(
           `${baseUrl}/api/v1/courses/${encodeURIComponent(courseId)}/modules?include[]=items&per_page=30`,
           accessToken
         ).catch(() => []),
+        fetchJsonWithTimeout<RawCanvasGradingStandard[]>(
+          `${baseUrl}/api/v1/courses/${encodeURIComponent(courseId)}/grading_standards`,
+          accessToken
+        ).catch(() => []),
+        fetchJsonWithTimeout<RawCanvasAssignmentGroup[]>(
+          `${baseUrl}/api/v1/courses/${encodeURIComponent(courseId)}/assignment_groups`,
+          accessToken
+        ).catch(() => []),
+        courseEnrollmentFallbackPromise,
       ]);
+
+      if (Array.isArray(courseEnrollmentsFallback) && courseEnrollmentsFallback.length > 0) {
+        const directStudentEnr =
+          courseEnrollmentsFallback.find((e) =>
+            (e.type ?? '').toLowerCase().includes('student')
+          ) ?? courseEnrollmentsFallback[0];
+        if (directStudentEnr) {
+          detailedEnrollment = directStudentEnr;
+          resolvedGrades = resolveEnrollmentGrades(c, detailedEnrollment);
+        }
+      }
+
+      let standardsList = Array.isArray(gradingStandardsRaw) ? gradingStandardsRaw : [];
+      if (standardsList.length === 0 && c.grading_standard_id) {
+        const singleStandard = await fetchJsonWithTimeout<RawCanvasGradingStandard>(
+          `${baseUrl}/api/v1/courses/${encodeURIComponent(courseId)}/grading_standards/${encodeURIComponent(String(c.grading_standard_id))}`,
+          accessToken
+        ).catch(() => null);
+        if (singleStandard && Array.isArray(singleStandard.grading_scheme)) {
+          standardsList = [singleStandard];
+        }
+      }
+
+      const { scheme: gradingScheme, title: gradingSchemeTitle } = parseCanvasGradingStandard(
+        standardsList,
+        c.grading_standard_id
+      );
+
+      const assignmentGroups: CanvasAssignmentGroup[] = (
+        Array.isArray(assignmentGroupsRaw) ? assignmentGroupsRaw : []
+      )
+        .filter((g) => g && g.id !== undefined)
+        .map((g) => ({
+          id: String(g.id),
+          name: (g.name ?? 'Assignments').trim(),
+          weight: typeof g.group_weight === 'number' && !Number.isNaN(g.group_weight) ? g.group_weight : 0,
+          dropLowest:
+            typeof g.rules?.drop_lowest === 'number' ? g.rules.drop_lowest : undefined,
+          dropHighest:
+            typeof g.rules?.drop_highest === 'number' ? g.rules.drop_highest : undefined,
+          neverDropIds: Array.isArray(g.rules?.never_drop)
+            ? g.rules.never_drop.map((id) => `${courseId}-${String(id)}`)
+            : undefined,
+        }));
 
       const outcomes: CblOutcomeRow[] = [];
       if (rollupData?.linked?.outcomes && Array.isArray(rollupData.linked.outcomes)) {
@@ -1073,8 +1425,17 @@ export async function fetchCanvasCblSheets(
         courseCode: c.course_code ?? '',
         courseColor: color,
         teacherName: c.teachers?.[0]?.display_name,
-        currentScore: studentEnrollment?.computed_current_score ?? null,
-        currentGrade: studentEnrollment?.computed_current_grade ?? null,
+        currentScore: resolvedGrades.currentScore,
+        currentGrade: resolvedGrades.currentGrade,
+        overrideScore: resolvedGrades.overrideScore,
+        overrideGrade: resolvedGrades.overrideGrade,
+        finalScore: resolvedGrades.finalScore,
+        finalGrade: resolvedGrades.finalGrade,
+        gradeSource: resolvedGrades.gradeSource,
+        applyAssignmentGroupWeights: Boolean(c.apply_assignment_group_weights),
+        assignmentGroups: assignmentGroups.length > 0 ? assignmentGroups : undefined,
+        gradingScheme: gradingScheme.length > 0 ? gradingScheme : undefined,
+        gradingSchemeTitle,
         gradesUrl: sanitizeExternalUrl(`${baseUrl}/courses/${courseId}/grades`),
         outcomes,
         discoveredLinks,
